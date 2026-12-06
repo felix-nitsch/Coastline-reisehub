@@ -287,7 +287,7 @@ code{background:#eef3f4;border-radius:6px;padding:1px 6px;font-size:.9em;overflo
 "use strict";
 /* ===== Coastline core: Datenmodell, Geldlogik, Migration, Merge (ohne DOM, testbar) ===== */
 const APP_VERSION='2.2.0', APP_DATE='2026-12-06', SCHEMA=2, STORE_KEY='coastline_v2';
-const CURRENCIES=['AUD','EUR','SGD','USD','NZD','GBP','CHF','JPY'];
+const CURRENCIES=['EUR','AUD','SGD','USD','NZD','GBP','CHF','JPY'];
 const COLLS=['trips','stages','entries','docs','expenses','settlements','tasks'];
 const STATUS=['Idee','Geplant','Reserviert','Gebucht','Erledigt','Storniert'];
 const TRANSPORT_MODES=['Flug','Zug','Bus','Auto / Mietwagen','Fähre','Transfer','Sonstiges'];
@@ -371,7 +371,7 @@ function validateExpense(e,people){
 
 /** Salden je Währungstopf. Basistopf = trip.baseCurrency; Ausgaben ohne Kurs bleiben in eigener Währung. */
 function computeFinance(trip,expenses,settlements){
-  const base=trip.baseCurrency||'AUD',people=trip.people||[];
+  const base=trip.baseCurrency||'EUR',people=trip.people||[];
   const buckets={},mk=c=>buckets[c]||(buckets[c]={currency:c,balance:Object.fromEntries(people.map(p=>[p,0])),paid:Object.fromEntries(people.map(p=>[p,0])),share:Object.fromEntries(people.map(p=>[p,0])),total:0,settled:0,count:0});
   mk(base);const missing=[],invalid=[],cats={};
   for(const e of expenses){
@@ -417,7 +417,7 @@ function migrateLegacy(oldDb,oldTrips,who='Migration'){
   if(!trips.length&&hasData)trips=[{id:'legacy',name:oldDb.settings?.name||'Meine Reise',start:oldDb.settings?.start||'',end:oldDb.settings?.end||'',people:['Felix','Luis'],primary:oldDb.settings?.currency||'AUD',days:{}}];
   for(const t of trips){
     const people=(t.people&&t.people.length?t.people:['Felix','Luis']).map(String);
-    S.trips.push({...meta,id:String(t.id),name:t.name||'Reise',start:dateOK(t.start)?t.start:'',end:dateOK(t.end)?t.end:'',startPlace:t.startPlace||'',endPlace:t.endPlace||'',people,baseCurrency:CURRENCIES.includes(t.primary)?t.primary:'AUD',timezone:'Australia/Sydney',days:t.days||{},budgetMinor:null});
+    S.trips.push({...meta,id:String(t.id),name:t.name||'Reise',start:dateOK(t.start)?t.start:'',end:dateOK(t.end)?t.end:'',startPlace:t.startPlace||'',endPlace:t.endPlace||'',people,baseCurrency:'EUR',timezone:'Australia/Sydney',days:t.days||{},budgetMinor:null});
   }
   const firstTrip=S.trips[0]?.id;
   const tripOf=x=>{const id=x.tripId||'legacy';return S.trips.some(t=>t.id===id)?id:firstTrip};
@@ -445,7 +445,7 @@ function migrateLegacy(oldDb,oldTrips,who='Migration'){
   }
   for(const x of exps){
     const tripId=tripOf(x);if(!tripId)continue;const trip=S.trips.find(t=>t.id===tripId),people=trip.people;
-    const c=CURRENCIES.includes(x.currency)?x.currency:(trip.baseCurrency);
+    const c=CURRENCIES.includes(x.currency)?x.currency:(CURRENCIES.includes(trips.find(t=>String(t.id)===tripId)?.primary)?trips.find(t=>String(t.id)===tripId).primary:'EUR');
     const amt=Math.round(Number(x.amount||0)*10**decimals(c));
     let payments=[],splits=[],splitMode='equal',needsReview=false,only='';
     if(x.payer&&people.includes(x.payer))payments=[{person:x.payer,amountMinor:amt}];else needsReview=true;
@@ -568,7 +568,7 @@ function commit(silent){const ok=persist();if(!silent&&typeof syncSchedule==='fu
 /* ---------- Zugriff ---------- */
 const trip=()=>S.trips.find(t=>t.id===PREFS.activeTrip&&!t.deleted)||S.trips.find(t=>!t.deleted);
 const people=()=>trip()?.people||['Felix','Luis'];
-const base=()=>trip()?.baseCurrency||'AUD';
+const base=()=>trip()?.baseCurrency||'EUR';
 const me=()=>PREFS.me||people()[0]||'Felix';
 const all=c=>{const t=trip();return t?S[c].filter(x=>!x.deleted&&x.tripId===t.id):[]};
 const byId=(c,id)=>S[c].find(x=>x.id===id&&!x.deleted);
@@ -661,9 +661,9 @@ let OBJ_URLS=[];const objURL=b=>{const u=URL.createObjectURL(b);OBJ_URLS.push(u)
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#sheet')&&!$('.dialogwrap'))closeSheet()});
 window.addEventListener('beforeunload',e=>{if((typeof WZ!=='undefined'&&WZ&&WZ.dirty&&!WZ.saved)||SYNC_STATE?.state==='busy'){e.preventDefault();e.returnValue=''}});
 const INFO={
- payer:'„Wer hat bezahlt?“ = wer das Geld tatsächlich ausgelegt hat (z. B. Felix zahlt 120 AUD mit seiner Karte).<br><br>„Wie wird aufgeteilt?“ = wer welchen Anteil wirtschaftlich trägt (z. B. 50/50 → jeder 60 AUD). Daraus berechnet Coastline automatisch: Luis schuldet Felix 60 AUD.',
+ payer:'„Wer hat bezahlt?“ = wer das Geld tatsächlich ausgelegt hat (z. B. Felix zahlt 120 € mit seiner Karte).<br><br>„Wie wird aufgeteilt?“ = wer welchen Anteil wirtschaftlich trägt (z. B. 50/50 → jeder 60 €). Daraus berechnet Coastline automatisch: Luis schuldet Felix 60 €.',
  split:'<b>50/50</b>: Betrag wird centgenau halbiert.<br><b>Nur Felix / Nur Luis</b>: eine Person trägt alles (z. B. eigenes Souvenir, das der andere bezahlt hat).<br><b>Individuelle Beträge</b>: z. B. 150 AUD → Felix 40, Luis 110. Die Summe muss genau stimmen.<br><b>Prozentual</b>: z. B. 30 % / 70 %. Zusammen genau 100 %. Rundung: erst abrunden, Rest-Cent an den größten Rest.',
- rate:'Wechselkurse werden nie automatisch geladen. Trage den Kurs ein, den du bezahlt hast, z. B. aus der Kreditkartenabrechnung: „1 EUR = 1,65 AUD“. Der Kurs wird bei dieser Ausgabe fest gespeichert.<br><br>Ohne Kurs bleibt die Ausgabe in ihrer eigenen Währung und wird getrennt abgerechnet – es wird keine falsche Gesamtsumme angezeigt.',
+ rate:'Wechselkurse werden nie automatisch geladen. Trage den Kurs ein, den du bezahlt hast, z. B. aus der Kreditkartenabrechnung: „1 AUD = 0,61 EUR“. Der Kurs wird bei dieser Ausgabe fest gespeichert. Coastline schlägt beim nächsten Mal deinen zuletzt eingegebenen Kurs vor – bitte kurz prüfen.<br><br>Ohne Kurs bleibt die Ausgabe in ihrer eigenen Währung und wird getrennt abgerechnet – es wird keine falsche Gesamtsumme angezeigt.',
  sync:'Alle Reisedaten liegen als eine Datei im gemeinsamen OneDrive-Ordner „Coastline Reise“ in Felix’ OneDrive. Nach jeder Änderung und alle 5 Minuten gleicht Coastline ab. Hat der andere gleichzeitig dasselbe Feld geändert, fragt die App nach, statt still zu überschreiben.',
  backup:'Das vollständige Backup ist eine ZIP-Datei mit allen Reisedaten UND allen Tickets/Dokumenten. Lade es regelmäßig herunter (z. B. einmal pro Woche) und lege es zusätzlich in OneDrive oder iCloud ab.',
  download:'Hier sicherst du deine Reise inklusive Planung, Ausgaben, Buchungen und Dokumenten. Die vollständige ZIP-Datei kannst du später wieder hochladen.',
@@ -672,7 +672,7 @@ const INFO={
  status:'<b>Idee</b>: könnte man machen. <b>Geplant</b>: soll stattfinden, noch nicht gebucht. <b>Reserviert</b>: vorgemerkt, Bestätigung prüfen. <b>Gebucht</b>: fix und bestätigt (Unterkunft wird grün). <b>Erledigt</b>: vorbei. <b>Storniert</b>: fällt aus, bleibt aber sichtbar.',
  tz:'Nur bei Flügen über Zeitzonen nötig. Wähle für Abflug und Ankunft die jeweilige Ortszeitzone, z. B. Singapur → Sydney. Dann zeigt Coastline die echte Flugdauer. Uhrzeiten trägst du immer in Ortszeit ein – so wie sie auf dem Ticket stehen.',
  stage:'Etappen gliedern die Reise, z. B. „Anreise Memmingen → Sydney“ oder „Sydney → Brisbane“. Einträge werden anhand ihres Datums automatisch der passenden Etappe zugeordnet.',
- settle:'Ein Ausgleich ist eine Rückzahlung zwischen euch (z. B. Luis überweist Felix 60 AUD per PayPal). Er reduziert die offene Schuld, zählt aber NICHT als Reiseausgabe. Erst „bestätigt“ zählt – „vorgemerkt“ ist nur eine Erinnerung.'
+ settle:'Ein Ausgleich ist eine Rückzahlung zwischen euch (z. B. Luis überweist Felix 60 € per PayPal). Er reduziert die offene Schuld, zählt aber NICHT als Reiseausgabe. Erst „bestätigt“ zählt – „vorgemerkt“ ist nur eine Erinnerung.'
 };
 const ib=k=>`<button type="button" class="ib" onclick="showInfo('${k}')" aria-label="Erklärung">i</button>`;
 function showInfo(k){ask('Kurz erklärt',INFO[k]||'',[{label:'Verstanden',value:true}])}
@@ -951,7 +951,7 @@ function viewMoney(){
     <div class="person-row tiny muted" style="padding-bottom:4px"><span>Person</span><span>bezahlt</span><span>Anteil</span></div>
     ${P.map(p=>`<div class="person-row"><span class="row" style="gap:8px">${avatar(p)}<b>${esc(p)}</b></span><span class="amount">${money(b.paid[p]||0)}</span><span class="amount muted">${money(b.share[p]||0)}</span></div>`).join('')}
     <div class="hint">„bezahlt“ = ausgelegt, „Anteil“ = wirtschaftlich getragen. ${ib('payer')}</div></div></div>
-  ${extra.map(x=>`<div class="notice warn mt">💱 <b>Umrechnung fehlt</b> für ${plural(x.count,'Ausgabe','Ausgaben')} in ${x.currency} (${fmtMoney(x.total,x.currency)}). Sie werden getrennt abgerechnet: ${x.debts.length?x.debts.map(d=>`${esc(d.from)} → ${esc(d.to)} ${fmtMoney(d.amountMinor,x.currency)}`).join(', '):'ausgeglichen'}. Trage bei der Ausgabe einen Kurs ein, um sie in ${f.base} einzurechnen. ${ib('rate')}</div>`).join('')}
+  ${extra.map(x=>`<div class="notice warn mt">💱 <b>Umrechnung fehlt</b> für ${plural(x.count,'Ausgabe','Ausgaben')} in ${x.currency} (${fmtMoney(x.total,x.currency)}). Sie werden getrennt abgerechnet: ${x.debts.length?x.debts.map(d=>`${esc(d.from)} → ${esc(d.to)} ${fmtMoney(d.amountMinor,x.currency)}`).join(', '):'ausgeglichen'}. Trage einen Kurs ein, um sie in ${f.base} einzurechnen. ${ib('rate')}<br><button class="btn sm mt" onclick="bulkRate('${x.currency}')">Kurs für alle ${x.currency}-Ausgaben ohne Kurs eintragen</button></div>`).join('')}
   ${f.invalid.length?`<div class="notice err mt">⚠️ Nicht abgerechnet, weil unvollständig: ${f.invalid.map(i=>`<button class="linkbtn" onclick="openExpense('${i.e.id}')">${esc(i.e.title)}</button>`).join(', ')}. Meist fehlt der Zahler (aus einer älteren Version übernommen).</div>`:''}
   <div class="grid mt" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)" id="moneyGrid">
    <div class="card"><div class="card-head"><h3>Alle Ausgaben</h3></div>
@@ -1008,7 +1008,7 @@ function viewSettings(){const t=trip();
 function tripSwitcher(){const l=S.trips.filter(x=>!x.deleted);sheet('Reise wählen',l.map(x=>`<button class="listrow" onclick="switchTrip('${x.id}')"><span style="font-size:22px">${x.name.startsWith('🧪')?'🧪':'🧭'}</span><div class="grow"><div class="t">${esc(x.name)}</div><div class="s">${x.start?fD(x.start)+' – '+fD(x.end):'Zeitraum offen'}</div></div>${x.id===trip()?.id?'<span class="chip sea">aktiv</span>':''}</button>`).join(''),`<button class="btn soft" onclick="tripForm()">＋ Neue Reise</button>`)}
 function switchTrip(id){PREFS.activeTrip=id;PREFS.day='';PREFS.month='';savePrefs();closeSheet(true);go('home');toast('Reise gewechselt')}
 async function deleteTrip(id){const x=S.trips.find(t=>t.id===id);if(!await confirmDlg('Ganze Reise löschen?',`„${esc(x.name)}“ mit allen Einträgen, Ausgaben und Dokument-Verknüpfungen wird gelöscht – auch für Luis nach der Synchronisierung. Lade vorher ein Backup herunter!`,'Reise löschen','danger'))return;for(const c of COLLS)for(const r of S[c])if((c==='trips'?r.id:r.tripId)===id&&!r.deleted){r.deleted=true;stamp(r,me())}if(PREFS.activeTrip===id)PREFS.activeTrip='';savePrefs();commit();toast('Reise gelöscht');go('home')}
-function tripForm(id){const t=id?S.trips.find(x=>x.id===id):{name:'',start:'',end:'',people:['Felix','Luis'],baseCurrency:'AUD',timezone:'Australia/Sydney',budgetMinor:null,startPlace:'',endPlace:''};
+function tripForm(id){const t=id?S.trips.find(x=>x.id===id):{name:'',start:'',end:'',people:['Felix','Luis'],baseCurrency:'EUR',timezone:'Australia/Sydney',budgetMinor:null,startPlace:'',endPlace:''};
   sheet(id?'Reise bearbeiten':'Neue Reise anlegen',`<div class="field"><label>Name der Reise <span class="req">*</span></label><input id="tN" value="${attr(t.name)}" placeholder="z. B. Australien Ostküste 2027"></div>
   <div class="fgrid"><div class="field"><label>Erster Reisetag <span class="req">*</span></label><input type="date" id="tS" value="${attr(t.start)}"></div><div class="field"><label>Letzter Reisetag <span class="req">*</span></label><input type="date" id="tE" value="${attr(t.end)}"></div>
   <div class="field"><label>Startort <span class="opt">optional</span></label><input id="tSP" value="${attr(t.startPlace||'')}" placeholder="Memmingen"></div><div class="field"><label>Endort <span class="opt">optional</span></label><input id="tEP" value="${attr(t.endPlace||'')}" placeholder="Cairns"></div></div>
@@ -1025,7 +1025,7 @@ function saveTrip(id){const N=$('#tN').value.trim(),s=$('#tS').value,e=$('#tE').
 
 /* ---------- Testreise ---------- */
 function createDemoTrip(){
-  const s=addDays(todayISO(),-2),id=uid(),T={id,name:'🧪 Testreise (Beispieldaten)',start:s,end:addDays(s,13),people:['Felix','Luis'],baseCurrency:'AUD',timezone:'Australia/Sydney',budgetMinor:800000,days:{},startPlace:'Memmingen',endPlace:'Cairns'};
+  const s=addDays(todayISO(),-2),id=uid(),T={id,name:'🧪 Testreise (Beispieldaten)',start:s,end:addDays(s,13),people:['Felix','Luis'],baseCurrency:'EUR',timezone:'Australia/Sydney',budgetMinor:500000,days:{},startPlace:'Memmingen',endPlace:'Cairns'};
   PREFS.activeTrip=id;PREFS.me=PREFS.me||'Felix';upsert('trips',T,true);
   const d=i=>addDays(s,i),E=(o)=>upsert('entries',{id:uid(),tripId:id,kind:'activity',time:'',endTime:'',endDate:'',duration:'',place:'',address:'',mapUrl:'',endPlace:'',tz:'',endTz:'',category:'Sonstiges',status:'Geplant',provider:'',contact:'',bookingNo:'',seat:'',platform:'',notes:'',...o},true);
   ['Sydney','Sydney','Sydney','Sydney','Brisbane','Brisbane','Noosa','Noosa','Airlie Beach','Airlie Beach','Cairns','Cairns','Cairns','Cairns'].forEach((p,i)=>T.days[d(i)]=p);
@@ -1037,12 +1037,22 @@ function createDemoTrip(){
   const croc=E({title:'Krokodiltour (Test)',date:d(11),time:'09:00',endTime:'13:00',place:'Daintree',category:'Tour / Ausflug',status:'Gebucht',provider:'Daintree Tours',bookingNo:'CROC-42'});
   E({kind:'stay',title:'Brisbane Apartment (Test)',date:d(4),endDate:d(6),category:'Apartment / Airbnb',status:'Reserviert',place:'Brisbane'});
   E({kind:'transport',title:'Mietwagen Brisbane → Noosa',date:d(6),time:'10:00',place:'Brisbane',endPlace:'Noosa',category:'Auto / Mietwagen',status:'Geplant'});
-  const ex=(title,amt,payer,date,cat,link,cur='AUD',rate=null)=>upsert('expenses',{id:uid(),tripId:id,title,amountMinor:amt,currency:cur,rate,rateNote:'',date,category:cat,method:'Karte',note:'',linkedId:link||'',payMode:'single',payments:[{person:payer,amountMinor:amt}],splitMode:'equal',splitOnly:'',splits:splitEqual(amt,T.people),splitPct:null},true);
-  ex('Krokodiltour (Test)',12000,'Felix',d(11),'Aktivität',croc.id);ex('Opera House Führung',9800,'Luis',d(2),'Aktivität',tour.id);ex('Woolworths Einkauf',6420,'Felix',d(1),'Einkauf / Supermarkt');ex('Hostel Anzahlung',48000,'Felix',d(-20),'Unterkunft');ex('Flughafen-Snack Wien',1800,'Luis',d(-1),'Essen & Trinken',null,'EUR');
+  const ex=(title,amt,payer,date,cat,link,cur='AUD',rate=0.61)=>upsert('expenses',{id:uid(),tripId:id,title,amountMinor:amt,currency:cur,rate:cur==='EUR'?null:rate,rateNote:cur==='EUR'?'':'Testkurs (Beispiel)',date,category:cat,method:'Karte',note:'',linkedId:link||'',payMode:'single',payments:[{person:payer,amountMinor:amt}],splitMode:'equal',splitOnly:'',splits:splitEqual(amt,T.people),splitPct:null},true);
+  ex('Krokodiltour (Test)',12000,'Felix',d(11),'Aktivität',croc.id);ex('Opera House Führung',9800,'Luis',d(2),'Aktivität',tour.id);ex('Woolworths Einkauf',6420,'Felix',d(1),'Einkauf / Supermarkt');ex('Hostel Anzahlung',29000,'Felix',d(-20),'Unterkunft',null,'EUR');ex('Flughafen-Snack Wien',1800,'Luis',d(-1),'Essen & Trinken',null,'EUR');ex('Taxi Flughafen Sydney',5500,'Luis',d(0),'Transport',null,'AUD',null);
   upsert('tasks',{id:uid(),tripId:id,title:'ETA-Visum beantragen',owner:'Luis',due:d(-1),priority:'hoch',status:'offen',linkedId:'',notes:''},true);
   upsert('tasks',{id:uid(),tripId:id,title:'Krokodiltour-Ticket ausdrucken',owner:'Felix',due:d(10),priority:'mittel',status:'offen',linkedId:croc.id,notes:''},true);
   commit();toast('🧪 Testreise angelegt – unter Einstellungen → Alle Reisen wieder löschbar');go('home');
 }
+
+/* ---------- Euro-Umstellung & Kurse nachtragen ---------- */
+function lastRate(cur){const l=S.expenses.filter(x=>!x.deleted&&x.currency===cur&&x.rate>0&&x.tripId===trip()?.id).sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));return l[0]?.rate||null}
+function bulkRate(cur){const l=all('expenses').filter(x=>x.currency===cur&&!(x.rate>0));const sug=lastRate(cur);
+  sheet(`Kurs für ${cur} nachtragen`,`<p class="small muted" style="margin-top:0">${plural(l.length,'Ausgabe','Ausgaben')} in ${cur} haben noch keinen Kurs. Der Kurs wird bei jeder dieser Ausgaben fest gespeichert. Bereits umgerechnete Ausgaben bleiben unverändert.</p><div class="field"><label>1 ${cur} = ? ${base()}</label><input id="brR" inputmode="decimal" value="${sug?String(sug).replace('.',','):''}" placeholder="z. B. 0,61"></div><div class="field"><label>Quelle / Datum <span class="opt">optional</span></label><input id="brN" placeholder="z. B. Kreditkarte Dezember"></div><div class="ferr" id="brE"></div><details class="acc"><summary>Betroffene Ausgaben</summary><div class="acc-b small">${l.map(x=>`${fD(x.date)} · ${esc(x.title)} · ${fmtMoney(x.amountMinor,cur)}`).join('<br>')}</div></details>`,
+  `<span class="grow"></span><button class="btn ghost" onclick="closeSheet()">Abbrechen</button><button class="btn" onclick="applyBulkRate('${cur}')">Kurs übernehmen</button>`)}
+function applyBulkRate(cur){const r=Number($('#brR').value.trim().replace(',','.'));if(!(r>0))return $('#brE').textContent='Bitte einen Kurs größer 0 eingeben, z. B. 0,61.';const n=$('#brN').value.trim();let c=0;for(const x of all('expenses'))if(x.currency===cur&&!(x.rate>0)){upsert('expenses',{...x,rate:r,rateNote:n});c++}commit();closeSheet(true);toast(`✓ Kurs bei ${plural(c,'Ausgabe','Ausgaben')} gespeichert – Salden neu berechnet`);render()}
+function euroUpgrade(){if(PREFS.eurUpgrade)return;let changed=0;for(const t of S.trips)if(!t.deleted&&t.baseCurrency!=='EUR'){upsert('trips',{...t,baseCurrency:'EUR',budgetMinor:null});changed++}PREFS.eurUpgrade=1;savePrefs();if(changed){commit();const n=S.expenses.filter(x=>!x.deleted&&x.currency!=='EUR'&&!(x.rate>0)).length;if(n)setTimeout(()=>ask('Abrechnung jetzt in Euro','Coastline rechnet ab sofort alles in Euro ab. '+plural(n,'Ausgabe ist','Ausgaben sind')+' in einer anderen Währung (z. B. AUD) erfasst und braucht noch einen Wechselkurs. Unter Reisekasse kannst du ihn mit einem Klick für alle nachtragen.',[{label:'Zur Reisekasse',value:1},{label:'Später',value:0,cls:'ghost'}]).then(v=>v&&go('money')),600)}}
+async function storageInfo(){const out={};try{if(navigator.storage?.estimate){const e=await navigator.storage.estimate();out.used=e.usage;out.quota=e.quota}if(navigator.storage?.persisted)out.persisted=await navigator.storage.persisted()}catch{}return out}
+async function askPersist(){try{if(navigator.storage?.persist&&!(await navigator.storage.persisted()))await navigator.storage.persist()}catch{}}
 
 /* ===== Eingabe-Wizard: Schritt für Schritt, fehlertolerant ===== */
 let WZ=null;
@@ -1057,7 +1067,7 @@ const WZ_TYPES={
 };
 const STEP_NAMES={type:'Was möchtest du hinzufügen?',basics:'Das Wichtigste',place:'Ort, Buchung & Notizen',files:'Tickets & Dokumente',cost:'Kosten',review:'Prüfen & speichern',stayBasics:'Unterkunft & Zeitraum',stayDetails:'Adresse & Buchung',route:'Strecke & Zeiten',booking:'Buchung & Notizen',exAmount:'Was & wie viel?',exPay:'Wer hat bezahlt?',exSplit:'Wie wird aufgeteilt?',exMore:'Details & Beleg',docFiles:'Datei auswählen',docLink:'Wozu gehört die Datei?',task:'Aufgabe',note:'Notiz'};
 const REQUIRED_STEPS=['basics','stayBasics','route','exAmount','exPay','exSplit','docFiles','task','note'];
-const ALLOWED_MIME=['application/pdf','image/jpeg','image/png','image/webp'],MAX_FILE=25*1024*1024;
+const ALLOWED_MIME=['application/pdf','image/jpeg','image/png','image/webp'],MAX_FILE=100*1024*1024;
 
 function startWizard(type,ctx={}){
   if(!trip())return tripForm();
@@ -1091,7 +1101,7 @@ function setType(type,fixed){
   if(type==='expense')Object.assign(WZ.ex,{title:c.title||'',date:c.date||todayISO(),linkedId:c.linkedId||'',category:c.category||'Sonstiges'});
   WZ.steps=(fixed?[]:['type']).concat(WZ_TYPES[type].steps);WZ.step=fixed?0:1;
 }
-function defaultEx(on){const P=people();return {on,title:'',amount:'',currency:base(),rate:'',rateNote:'',date:'',category:'',method:'',note:'',linkedId:'',payMode:'single',payer:P.includes(me())?me():P[0],pay:{},splitMode:'equal',only:P.includes(me())?me():P[0],amt:{},pct:{}}}
+function defaultEx(on){const P=people();const lastCur=all('expenses').sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''))[0]?.currency||base(),lr=lastCur!==base()?lastRate(lastCur):null;return {on,title:'',amount:'',currency:lastCur,rate:lr?String(lr).replace('.',','):'',rateSuggested:!!lr,rateNote:'',date:'',category:'',method:'',note:'',linkedId:'',payMode:'single',payer:P.includes(me())?me():P[0],pay:{},splitMode:'equal',only:P.includes(me())?me():P[0],amt:{},pct:{}}}
 function exToUI(x){const pays=(x.payments||[]).filter(p=>p.amountMinor>0),c=x.currency;
   return {on:true,title:x.title,amount:minorToInput(x.amountMinor,c),currency:c,rate:x.rate?String(x.rate).replace('.',','):'',rateNote:x.rateNote||'',date:x.date,category:x.category||'Sonstiges',method:x.method||'',note:x.note||'',linkedId:x.linkedId||'',
    payMode:pays.length>1?'multi':'single',payer:pays[0]?.person||me(),pay:Object.fromEntries((x.payments||[]).map(p=>[p.person,minorToInput(p.amountMinor,c)])),splitMode:x.splitMode||'equal',only:x.splitOnly||me(),amt:Object.fromEntries((x.splits||[]).map(p=>[p.person,minorToInput(p.amountMinor,c)])),pct:Object.fromEntries(Object.entries(x.splitPct||{}).map(([k,v])=>[k,String(v/100).replace('.',',')]))}}
@@ -1138,7 +1148,7 @@ function wzGoto(key){const i=WZ.steps.indexOf(key);if(i>=0){WZ.step=i;WZ.errs={}
 function wzPick(type){setType(type,false);WZ.dirty=true;wzRender()}
 function wzIn(el){const k=el.dataset.k,x=el.dataset.x;WZ.dirty=true;
   if(k)WZ.d[k]=el.type==='checkbox'?el.checked:el.value;
-  if(x){const [a,b]=x.split('.');if(b)WZ.ex[a]={...WZ.ex[a],[b]:el.value};else WZ.ex[a]=el.value}
+  if(x){const [a,b]=x.split('.');if(b)WZ.ex[a]={...WZ.ex[a],[b]:el.value};else WZ.ex[a]=el.value;if(x==='rate')WZ.ex.rateSuggested=false;if(x==='currency'){const lr=el.value!==base()?lastRate(el.value):null;WZ.ex.rate=lr?String(lr).replace('.',','):'';WZ.ex.rateSuggested=!!lr;return wzRender(true)}}
   const f=el.closest('.field');if(f&&f.classList.contains('bad')){f.classList.remove('bad');f.querySelector('.ferr')?.remove()}
   wzLive();}
 function wzSet(path,val){WZ.dirty=true;const [o,k,k2]=path.split('.');const tgt=o==='d'?WZ.d:WZ.ex;if(k2)tgt[k]={...tgt[k],[k2]:val};else tgt[k]=val;
@@ -1214,8 +1224,8 @@ const STEPS={
 };
 function wzEntryTitle(){const d=WZ.d;return d.title||(WZ.type==='transport'?`${d.category||'Transport'} ${d.place||''}${d.endPlace?' → '+d.endPlace:''}`.trim():'diesem Eintrag')}
 function amountFields(full){const ex=WZ.ex,P=people();return `<div class="fgrid">${fld('Betrag','amount',{x:true,req:true,inputmode:'decimal',ph:'z. B. 120,00'})}${selF('Währung','currency',CURRENCIES,{x:true})}
-  ${ex.currency!==base()?`<div class="field full ${WZ.errs.rate?'bad':''}"><label for="f_rate">Kurs: 1 ${esc(ex.currency)} = ? ${esc(base())} <span class="opt">optional</span>${ib('rate')}</label><input id="f_rate" inputmode="decimal" data-x="rate" value="${attr(ex.rate)}" oninput="wzIn(this)" placeholder="z. B. 1,65"><div class="hint">Manuell, z. B. aus der Kreditkartenabrechnung. Wird bei dieser Ausgabe fest gespeichert.</div>${fErr('rate')}</div>${ex.rate?fld('Quelle / Datum des Kurses','rateNote',{x:true,opt:true,full:true,ph:'z. B. Kreditkarte, 10.12.'}):''}`:''}</div>
-  <div class="hint">${ex.currency!==base()?'':'Abrechnung in '+esc(base())+'. Andere Währung? Einfach oben auswählen.'}</div>`}
+  ${ex.currency!==base()?`<div class="field full ${WZ.errs.rate?'bad':''}"><label for="f_rate">Kurs: 1 ${esc(ex.currency)} = ? ${esc(base())} <span class="opt">optional</span>${ib('rate')}</label><input id="f_rate" inputmode="decimal" data-x="rate" value="${attr(ex.rate)}" oninput="wzIn(this)" placeholder="z. B. 0,61"><div class="hint">${ex.rateSuggested?'<b style="color:var(--sea)">Dein zuletzt eingegebener Kurs – bitte kurz prüfen.</b> ':''}Manuell, z. B. aus der Kreditkartenabrechnung. Wird bei dieser Ausgabe fest gespeichert.</div>${fErr('rate')}</div>${ex.rate?fld('Quelle / Datum des Kurses','rateNote',{x:true,opt:true,full:true,ph:'z. B. Kreditkarte, 10.12.'}):''}`:''}</div>
+  <div class="hint">${ex.currency!==base()?'':'Abgerechnet wird in '+esc(base())+'. In Australien bezahlt? Währung auf AUD stellen und den Kurs eintragen.'}</div>`}
 function payFields(){const ex=WZ.ex,P=people();return `${seg('Wer hat bezahlt?','ex.payMode',[['single','Eine Person'],['multi','Mehrere zusammen']],ex.payMode,'payer')}
   ${ex.payMode==='single'?seg('Bezahlt von','ex.payer',P,ex.payer):`<div class="splitbox ${WZ.errs.payments?'bad':''}">${P.map(p=>`<div class="prow"><span class="row" style="gap:8px">${avatar(p)} ${esc(p)} hat bezahlt</span><input inputmode="decimal" data-x="pay.${attr(p)}" value="${attr(ex.pay[p]||'')}" oninput="wzIn(this)" placeholder="0,00" aria-label="Betrag ${attr(p)}"></div>`).join('')}<div id="paySum" class="sumline"></div></div>`}${fErr('payments')}`}
 function splitFields(){const ex=WZ.ex,P=people();const opts=[['equal',P.length===2?'50 / 50 – jeder die Hälfte':'Gleichmäßig auf alle'],...P.map(p=>['only:'+p,'Nur '+p+' trägt die Kosten']),['amounts','Individuelle Beträge'],['percent','Prozentual']];const cur=ex.splitMode==='only'?'only:'+ex.only:ex.splitMode;
@@ -1224,7 +1234,7 @@ function splitFields(){const ex=WZ.ex,P=people();const opts=[['equal',P.length==
 function wzSplit(v){WZ.dirty=true;if(v.startsWith('only:')){WZ.ex.splitMode='only';WZ.ex.only=v.slice(5)}else WZ.ex.splitMode=v;wzRender(true)}
 function filesBlock(existing,intro){
   return `<p class="muted small" style="margin-top:0">${intro}</p>
-  <div class="uploadzone"><label class="upbtn" for="camIn"><span>📷</span>Foto aufnehmen<small>Kamera öffnen</small></label><label class="upbtn" for="fileIn"><span>📄</span>Datei wählen<small>PDF, JPG, PNG, WEBP · bis 25 MB</small></label></div>
+  <div class="uploadzone"><label class="upbtn" for="camIn"><span>📷</span>Foto aufnehmen<small>Kamera öffnen</small></label><label class="upbtn" for="fileIn"><span>📄</span>Datei wählen<small>PDF, JPG, PNG, WEBP · bis 100 MB je Datei</small></label></div>
   <input id="camIn" type="file" accept="image/*" capture="environment" class="sr" onchange="wzAddFiles(this,true)">
   <input id="fileIn" type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp" class="sr" onchange="wzAddFiles(this,false)">
   <div id="fileErr" class="ferr" role="alert">${fErr('files')}</div>
@@ -1232,7 +1242,7 @@ function filesBlock(existing,intro){
   ${existing.length?`<div class="subhead">Bereits verknüpft</div>${existing.map(x=>`<label class="fileline" style="grid-template-columns:52px minmax(0,1fr) auto"><div class="pv">${docIcon(x)}</div><div class="small"><b>${esc(x.name)}</b><br><span class="muted">${esc(x.kind)}</span></div><span class="small row" style="gap:5px"><input type="checkbox" ${WZ.unlink.has(x.id)?'checked':''} onchange="this.checked?WZ.unlink.add('${x.id}'):WZ.unlink.delete('${x.id}');WZ.dirty=true"> lösen</span></label>`).join('')}<p class="hint">„lösen“ entfernt nur die Verknüpfung – die Datei bleibt im Archiv.</p>`:''}`}
 function checkFile(f){const ext=(f.name.split('.').pop()||'').toLowerCase(),okExt=['pdf','jpg','jpeg','png','webp'].includes(ext),okMime=ALLOWED_MIME.includes(f.type);
   if(!(okMime||(!f.type&&okExt)))return `„${f.name}“: Dieses Format wird nicht unterstützt. Erlaubt sind PDF, JPG, PNG und WEBP.${/heic|heif/i.test(f.type+ext)?' Tipp: iPhone-Fotos über „Foto aufnehmen“ werden automatisch als JPG gespeichert.':''}`;
-  if(f.size>MAX_FILE)return `„${f.name}“ ist ${fSize(f.size)} groß – maximal 25 MB. Tipp: Screenshot statt Original-PDF verwenden.`;
+  if(f.size>MAX_FILE)return `„${f.name}“ ist ${fSize(f.size)} groß – maximal 100 MB je Datei.`;
   if(!f.size)return `„${f.name}“ ist leer.`;return ''}
 function wzAddFiles(input,camera){const errs=[];for(const f of input.files){const e=checkFile(f);if(e){errs.push(e);continue}const stem=f.name.replace(/\.[^.]+$/,'');
   const kind=camera?(WZ.type==='expense'?'Rechnung / Beleg':'Ticket'):/boarding/i.test(f.name)?'Boardingpass':/ticket/i.test(f.name)?'Ticket':/rechnung|invoice|receipt|beleg/i.test(f.name)?'Rechnung / Beleg':/screen|bildschirm/i.test(f.name)?'Screenshot':f.type==='application/pdf'?'Buchungsbestätigung':'Screenshot';
@@ -1312,6 +1322,7 @@ async function wzSave(){
     for(const x of newDocs)upsert('docs',x,true);
     for(const id of WZ.unlink){const x=byId('docs',id);const from=WZ.editId||WZ.exId;if(x)upsert('docs',{...x,linkedIds:x.linkedIds.filter(i=>i!==from)})}
     if(!commit())throw Error('Browser-Speicher ist voll oder gesperrt.');
+    if(newDocs.length)askPersist();
   }catch(err){for(const b of written)await delBlob(b).catch(()=>{});WZ.busy=false;if(btn){btn.disabled=false;btn.textContent='✓ Erneut versuchen'}
     ask('Nicht gespeichert',`Es wurde nichts verändert. Grund: ${esc(err.message)}`,[{label:'OK',value:1}]);return}
   WZ.saved=true;WZ.busy=false;
@@ -1589,27 +1600,29 @@ function crc32(u8){let c=0xFFFFFFFF;for(let i=0;i<u8.length;i++)c=CRC_T[(c^u8[i]
 function makeZip(files){
   const parts=[],central=[];let offset=0;const enc=new TextEncoder(),now=new Date();
   const dt=((now.getHours()<<11)|(now.getMinutes()<<5)|(now.getSeconds()>>1))&0xFFFF,dd=(((now.getFullYear()-1980)<<9)|((now.getMonth()+1)<<5)|now.getDate())&0xFFFF;
-  for(const f of files){const nm=enc.encode(f.name),d=f.data,crc=crc32(d);
-    const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(8,0,true);h.setUint16(10,dt,true);h.setUint16(12,dd,true);h.setUint32(14,crc,true);h.setUint32(18,d.length,true);h.setUint32(22,d.length,true);h.setUint16(26,nm.length,true);h.setUint16(28,0,true);
+  for(const f of files){const nm=enc.encode(f.name),d=f.data,size=f.size??d.length,crc=f.crc??crc32(d);
+    const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(8,0,true);h.setUint16(10,dt,true);h.setUint16(12,dd,true);h.setUint32(14,crc,true);h.setUint32(18,size,true);h.setUint32(22,size,true);h.setUint16(26,nm.length,true);h.setUint16(28,0,true);
     parts.push(h.buffer,nm,d);
-    const c=new DataView(new ArrayBuffer(46));c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(10,0,true);c.setUint16(12,dt,true);c.setUint16(14,dd,true);c.setUint32(16,crc,true);c.setUint32(20,d.length,true);c.setUint32(24,d.length,true);c.setUint16(28,nm.length,true);c.setUint32(42,offset,true);
-    central.push(c.buffer,nm);offset+=30+nm.length+d.length}
+    const c=new DataView(new ArrayBuffer(46));c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(10,0,true);c.setUint16(12,dt,true);c.setUint16(14,dd,true);c.setUint32(16,crc,true);c.setUint32(20,size,true);c.setUint32(24,size,true);c.setUint16(28,nm.length,true);c.setUint32(42,offset,true);
+    central.push(c.buffer,nm);offset+=30+nm.length+size;if(offset>0xFFFFFFF0)throw Error('Backup größer als 4 GB – bitte Dokumente teilweise separat sichern.')}
   const csize=central.reduce((a,b)=>a+(b.byteLength??b.length),0);const e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,csize,true);e.setUint32(16,offset,true);
   return new Blob([...parts,...central,e.buffer],{type:'application/zip'});
 }
 /** Liest ZIP -> Map(name -> async () => Uint8Array). Unterstützt store & deflate. */
 async function readZip(blob){
-  const buf=new Uint8Array(await blob.arrayBuffer()),dv=new DataView(buf.buffer);let eo=-1;
-  for(let i=buf.length-22;i>=Math.max(0,buf.length-65557);i--)if(dv.getUint32(i,true)===0x06054b50){eo=i;break}
+  const tailLen=Math.min(blob.size,65557),tail=new Uint8Array(await blob.slice(blob.size-tailLen).arrayBuffer()),tv=new DataView(tail.buffer);let eo=-1;
+  for(let i=tail.length-22;i>=0;i--)if(tv.getUint32(i,true)===0x06054b50){eo=i;break}
   if(eo<0)throw Error('Keine gültige ZIP-Datei (Verzeichnis fehlt).');
-  const n=dv.getUint16(eo+10,true);let p=dv.getUint32(eo+16,true);const out=new Map(),dec=new TextDecoder();
-  for(let k=0;k<n;k++){if(dv.getUint32(p,true)!==0x02014b50)throw Error('ZIP-Verzeichnis beschädigt.');
-    const method=dv.getUint16(p+10,true),crc=dv.getUint32(p+16,true),cs=dv.getUint32(p+20,true),us=dv.getUint32(p+24,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true),name=dec.decode(buf.subarray(p+46,p+46+nl));p+=46+nl+xl+cl;
+  const n=tv.getUint16(eo+10,true),csz=tv.getUint32(eo+12,true),coff=tv.getUint32(eo+16,true);
+  if(coff+csz>blob.size)throw Error('ZIP-Datei ist unvollständig.');
+  const cd=new Uint8Array(await blob.slice(coff,coff+csz).arrayBuffer()),dv=new DataView(cd.buffer);let p=0;const out=new Map(),dec=new TextDecoder();
+  for(let k=0;k<n;k++){if(p+46>cd.length||dv.getUint32(p,true)!==0x02014b50)throw Error('ZIP-Verzeichnis beschädigt.');
+    const method=dv.getUint16(p+10,true),crc=dv.getUint32(p+16,true),cs=dv.getUint32(p+20,true),us=dv.getUint32(p+24,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true),name=dec.decode(cd.subarray(p+46,p+46+nl));p+=46+nl+xl+cl;
     if(name.endsWith('/'))continue;
     if(name.includes('..')||name.startsWith('/')||name.includes('\\')||/^[a-z]:/i.test(name)||name.includes('\0'))throw Error('Unsicherer Dateipfad im Backup: '+name);
     if(us>200*1024*1024)throw Error('Datei im Backup zu groß: '+name);
-    out.set(name,async()=>{if(dv.getUint32(lo,true)!==0x04034b50)throw Error('ZIP-Eintrag beschädigt: '+name);const s=lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true),raw=buf.subarray(s,s+cs);let d;
-      if(method===0)d=raw;else if(method===8){if(typeof DecompressionStream==='undefined')throw Error('Dieser Browser kann komprimierte ZIPs nicht lesen.');d=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())}else throw Error('Nicht unterstütztes ZIP-Format bei '+name);
+    out.set(name,async()=>{const lh=new DataView(await blob.slice(lo,lo+30).arrayBuffer());if(lh.getUint32(0,true)!==0x04034b50)throw Error('ZIP-Eintrag beschädigt: '+name);const st=lo+30+lh.getUint16(26,true)+lh.getUint16(28,true),raw=blob.slice(st,st+cs);let d;
+      if(method===0)d=new Uint8Array(await raw.arrayBuffer());else if(method===8){if(typeof DecompressionStream==='undefined')throw Error('Dieser Browser kann komprimierte ZIPs nicht lesen.');d=new Uint8Array(await new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())}else throw Error('Nicht unterstütztes ZIP-Format bei '+name);
       if(d.length!==us||crc32(d)!==crc)throw Error('Prüfsumme stimmt nicht: '+name);return d})}
   return out;
 }
@@ -1622,7 +1635,7 @@ async function buildZip(onStep){
   const docs=S.docs.filter(x=>!x.deleted);let i=0;
   for(const x of docs){i++;onStep&&onStep(`Dokument ${i}/${docs.length}`);let f=await getBlob(x.blobId).catch(()=>null);if(!f&&x.storageItemId&&cloudReady())f=await cloudFetchDoc(x).catch(()=>null);
     if(!f){manifest.missing.push({docId:x.id,name:x.name});continue}
-    const u8=new Uint8Array(await f.blob.arrayBuffer()),path=`documents/${x.id}_${safeName(x.fileName)}`;files.push({name:path,data:u8});manifest.files.push({path,docId:x.id,size:u8.length,sha256:await sha256(u8),mime:x.mime||f.type||''})}
+    let u8=new Uint8Array(await f.blob.arrayBuffer());const path=`documents/${x.id}_${safeName(x.fileName)}`,crc=crc32(u8),sha=await sha256(u8),size=u8.length;u8=null;files.push({name:path,data:f.blob,size,crc});manifest.files.push({path,docId:x.id,size,sha256:sha,mime:x.mime||f.type||''})}
   const dj=enc.encode(JSON.stringify({app:'Coastline',schema:SCHEMA,data},null,1));manifest.files.unshift({path:'data.json',size:dj.length,sha256:await sha256(dj)});
   files.unshift({name:'data.json',data:dj});files.unshift({name:'manifest.json',data:enc.encode(JSON.stringify(manifest,null,1))});
   return {blob:makeZip(files),name:`Coastline_Backup_${todayISO()}.zip`,manifest};
@@ -1655,16 +1668,16 @@ const DOC_EXT=/\.(pdf|jpe?g|png|webp)$/i;
 async function importRead(file){
   const msg=$('#impMsg');if(!file)return;msg.innerHTML='<div class="notice">Datei wird geprüft …</div>';
   try{
-    if(file.size>1024*1024*1024)throw Error('Datei ist größer als 1 GB.');
+    if(file.size>4*1024*1024*1024)throw Error('Datei ist größer als 4 GB.');
     const head=new Uint8Array(await file.slice(0,4).arrayBuffer());let data,meta={},blobs=[],missing=0,isZip=head[0]===0x50&&head[1]===0x4B&&head[2]===3&&head[3]===4;
     if(isZip){const z=await readZip(file);if(!z.has('manifest.json')||!z.has('data.json'))throw Error('manifest.json oder data.json fehlt – ist das ein Coastline-Backup?');
       const dec=new TextDecoder();const man=JSON.parse(dec.decode(await z.get('manifest.json')()));if(man.app!=='Coastline')throw Error('Das ist kein Coastline-Backup.');if(man.schemaVersion>SCHEMA)throw Error(`Backup stammt aus einer neueren Version (Schema ${man.schemaVersion}). Bitte Coastline aktualisieren.`);
       for(const name of z.keys())if(!['manifest.json','data.json'].includes(name)&&!(name.startsWith('documents/')&&DOC_EXT.test(name)&&!name.slice(10).includes('/')))throw Error('Unerwartete Datei im Backup: '+name);
-      for(const f of man.files||[]){if(!z.has(f.path))throw Error('Im Backup fehlt: '+f.path);const u8=await z.get(f.path)();if(f.sha256&&await sha256(u8)!==f.sha256)throw Error('Prüfsumme falsch – Datei beschädigt: '+f.path);if(f.path!=='data.json'){if(!f.docId)throw Error('Dokument ohne ID: '+f.path);blobs.push({docId:f.docId,u8,mime:f.mime})}}
+      let ci=0;for(const f of man.files||[]){ci++;msg.innerHTML=`<div class="notice">Prüfe Datei ${ci} von ${(man.files||[]).length} …</div>`;if(!z.has(f.path))throw Error('Im Backup fehlt: '+f.path);const u8=await z.get(f.path)();if(f.sha256&&await sha256(u8)!==f.sha256)throw Error('Prüfsumme falsch – Datei beschädigt: '+f.path);if(f.path!=='data.json'){if(!f.docId)throw Error('Dokument ohne ID: '+f.path);const get=z.get(f.path);blobs.push({docId:f.docId,get,mime:f.mime})}}
       const dj=JSON.parse(dec.decode(await z.get('data.json')()));data=dj.data;missing=(man.missing||[]).length;meta={exportedAt:man.exportedAt,exportedBy:man.exportedBy,kind:'Vollständiges ZIP-Backup (Version '+(man.appVersion||'?')+')'}}
     else{const j=JSON.parse(await file.text());
       if(j.app==='Coastline'&&j.data){data=j.data;meta={exportedAt:j.exportedAt,kind:'JSON-Schnellexport (ohne Dokumentdateien)'}}
-      else if(j.data&&(j.version===5||j.version===7||j.trips)){data=migrateLegacy(j.data,j.trips,me());meta={exportedAt:j.createdAt,kind:'Backup aus Coastline 0.5–0.7 (wird umgewandelt)'};for(const d of j.docs||[]){if(!/^[A-Za-z0-9._-]{1,125}$/.test(d.id)||typeof d.data!=='string')continue;const u8=Uint8Array.from(atob(d.data),c=>c.charCodeAt(0));if(u8.length>100*1024*1024)continue;blobs.push({docId:d.id,u8,mime:d.type||''})}}
+      else if(j.data&&(j.version===5||j.version===7||j.trips)){data=migrateLegacy(j.data,j.trips,me());meta={exportedAt:j.createdAt,kind:'Backup aus Coastline 0.5–0.7 (wird umgewandelt)'};for(const d of j.docs||[]){if(!/^[A-Za-z0-9._-]{1,125}$/.test(d.id)||typeof d.data!=='string')continue;const u8=Uint8Array.from(atob(d.data),c=>c.charCodeAt(0));if(u8.length>100*1024*1024)continue;blobs.push({docId:d.id,get:async()=>u8,mime:d.type||''})}}
       else if(j.settings&&Array.isArray(j.activities)){data=migrateLegacy(j,null,me());meta={kind:'JSON-Backup aus Coastline 0.1–0.4 (wird umgewandelt)'}}
       else throw Error('Unbekanntes Format – kein Coastline-Backup.')}
     if(!data||data.schema>SCHEMA)throw Error('Daten fehlen oder stammen aus einer neueren Version.');
@@ -1684,7 +1697,7 @@ async function importRun(){
     if(cloudReady()){await syncNow();if(SYNC_STATE.state==='conflict')throw Error('Es gibt einen offenen Sync-Konflikt. Bitte zuerst lösen.')}
     await safetySnapshot(IMP.mode==='replace'?'Vor Wiederherstellung':'Vor Zusammenführen');
     const staged=clone(IMP.data);
-    for(const b of IMP.blobs){const d=staged.docs.find(x=>x.id===b.docId);const bid=d.blobId||d.id;const existing=await getBlob(bid).catch(()=>null);if(!existing){await putBlob({id:bid,blob:new Blob([b.u8],{type:b.mime||d.mime}),name:d.fileName,type:b.mime||d.mime});written.push(bid)}if(!d.blobId)d.blobId=bid;if(d.uploadState!=='synced')d.uploadState=cloudConfigured()?'pending':'local'}
+    for(const b of IMP.blobs){const d=staged.docs.find(x=>x.id===b.docId);const bid=d.blobId||d.id;const existing=await getBlob(bid).catch(()=>null);if(!existing){await putBlob({id:bid,blob:new Blob([await b.get()],{type:b.mime||d.mime}),name:d.fileName,type:b.mime||d.mime});written.push(bid)}if(!d.blobId)d.blobId=bid;if(d.uploadState!=='synced')d.uploadState=cloudConfigured()?'pending':'local'}
     if(IMP.mode==='replace'){const next={...emptyState(),...staged};validateState(next);for(const c of COLLS)S[c]=next[c];if(!persist())throw Error('Speichern im Browser fehlgeschlagen.');PREFS.activeTrip=S.trips.find(t=>!t.deleted)?.id||'';savePrefs();commit();
       IMP.result={'Modus':'Vollständig wiederhergestellt','Reiseeinträge':IMP.counts.activity+IMP.counts.stay+IMP.counts.transport,'Ausgaben':IMP.counts.expenses,'Dokumente (Dateien)':`${IMP.counts.docs} (${IMP.files} wiederhergestellt)`,'Salden':'neu berechnet'};IMP.step=2;$('#sheetBody').innerHTML=importBody();render();return}
     // Zusammenführen: ID-basiert
@@ -1708,8 +1721,9 @@ async function downloadSnap(id){const s=(await listSnaps()).find(x=>x.id===id);i
 /* ===== Ansicht Datenverwaltung ===== */
 function viewData(){
   afterRender.push(async()=>{const el=$('#snaps');if(!el)return;const l=(await listSnaps().catch(()=>[])).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));el.innerHTML=l.map(s=>`<div class="listrow" style="cursor:default"><div class="grow"><div class="t">${new Date(s.createdAt).toLocaleString('de-DE')}</div><div class="s">${esc(s.label)}</div></div><button class="btn ghost sm" onclick="downloadSnap('${s.id}')">⬇</button><button class="btn soft sm" onclick="restoreSnap('${s.id}')">Wiederherstellen</button></div>`).join('')||'<div class="muted small">Noch keine – wird automatisch vor jedem Import angelegt.</div>'});
-  const n=S.docs.filter(x=>!x.deleted).length;
-  return `<div class="grid g2">
+  const n=S.docs.filter(x=>!x.deleted).length,tot=S.docs.filter(x=>!x.deleted).reduce((a,x)=>a+(x.size||0),0);
+  afterRender.push(async()=>{const el=$('#stor');if(!el)return;const i=await storageInfo();el.innerHTML=`<div class="spread small"><span>${plural(n,'Dokument','Dokumente')} · zusammen ca. ${fSize(tot||1)}</span><span>${i.quota?`Browser belegt ${fSize(i.used||1)} von verfügbar ${fSize(i.quota)}`:''}</span></div>${i.quota?`<div class="paybar"><i style="width:${Math.max(1,Math.min(100,(i.used||0)/i.quota*100))}%;background:var(--sea2)"></i></div>`:''}<div class="hint">${i.persisted?'✓ Dauerhafter Speicher ist aktiv – der Browser löscht die Dateien nicht von selbst.':'Tipp: Mit OneDrive verbinden und regelmäßig ein ZIP-Backup machen. Safari kann Daten von Webseiten, die wochenlang nicht geöffnet wurden, entfernen – die Homescreen-App ist davon ausgenommen.'}</div>`});
+  return `<div class="card mb"><h3>💾 Speicher</h3><div id="stor" class="mt">…</div><p class="hint">Je Datei bis 100 MB, Anzahl unbegrenzt. 200 Fotos à 1,2 MB sind rund 240 MB – das passt auf iPhone und in OneDrive (5 GB kostenlos) problemlos.</p></div><div class="grid g2">
    <div class="card"><h3>⬇ Vollständiges Backup herunterladen</h3><div class="infobox mt">ⓘ ${INFO.download}</div><p class="small muted">ZIP mit allen Reisen, Einträgen, Ausgaben, Aufteilungen, Ausgleichen, Aufgaben UND ${plural(n,'Dokumentdatei','Dokumentdateien')}. Inklusive Prüfsummen. Ohne Passwörter oder Anmeldedaten.</p><button class="btn block" id="zipBtn" onclick="exportZip()">⬇ Vollständiges Backup herunterladen</button>${cloudReady()?'<button class="btn soft block mt" onclick="backupToCloud()">☁ Backup zusätzlich in OneDrive ablegen</button>':''}</div>
    <div class="card"><h3>⬆ Backup hochladen / wiederherstellen</h3><div class="infobox mt">ⓘ ${INFO.upload}</div><p class="small muted">Funktioniert auch ohne OneDrive. Defekte Dateien werden erkannt – dann bleibt alles unverändert.</p><button class="btn block" onclick="importStart()">⬆ Backup hochladen / wiederherstellen</button></div></div>
   <details class="acc mt"><summary>⚡ JSON-Schnellexport <span class="sumhint">ohne Dokumentdateien</span></summary><div class="acc-b"><div class="notice warn">⚠️ Das ist <b>kein vollständiges Backup</b>: Tickets, Fotos und PDFs sind NICHT enthalten. Für eine echte Sicherung das ZIP-Backup verwenden.</div><button class="btn ghost mt" onclick="exportJSON()">JSON ohne Dokumente herunterladen</button></div></details>
@@ -1722,7 +1736,7 @@ const CHANGELOG=[
  {v:'2.2.0',date:'2026-12-06',items:[
   ['wich','Neues Datenmodell (Schema 2): Geld wird centgenau als ganze Zahl gespeichert. Daten aus Version 0.x werden beim ersten Start automatisch übernommen; die alten Daten bleiben unverändert im Browser liegen.'],
   ['neu','Schritt-für-Schritt-Assistent für Aktivität, Unterkunft, Transport, Ausgabe, Dokument, Aufgabe und Notiz – mit Fortschrittsbalken, Zurück/Weiter, Zusammenfassung und „Gespeichert“-Bestätigung mit Direktlinks.'],
-  ['neu','Tickets per Kamera fotografieren oder als PDF/Screenshot hochladen (PDF, JPG, PNG, WEBP bis 25 MB), direkt am Eintrag und im zentralen Dokumentenarchiv mit Suche und Filtern. Ein Dokument kann mehreren Einträgen zugeordnet werden.'],
+  ['neu','Tickets per Kamera fotografieren oder als PDF/Screenshot hochladen (PDF, JPG, PNG, WEBP bis 100 MB je Datei, beliebig viele), direkt am Eintrag und im zentralen Dokumentenarchiv mit Suche und Filtern. Ein Dokument kann mehreren Einträgen zugeordnet werden.'],
   ['neu','Reisekasse nach Tricount-Prinzip: Zahler und Kostenanteil getrennt, 50/50, nur Felix, nur Luis, individuelle Beträge, Prozent, mehrere Zahler, Ausgleichszahlungen (vorgemerkt/bestätigt), Nettosaldo „Luis → Felix“.'],
   ['neu','Mehrere Währungen mit manuell fixiertem Kurs je Ausgabe; ohne Kurs getrennte Abrechnung statt falscher Gesamtsumme.'],
   ['neu','Gemeinsamer OneDrive-Ordner in Felix’ OneDrive: Einladung von Luis per E-Mail direkt aus der App, Einladungslink für Luis, automatischer Abgleich (nach Änderungen und alle 5 Minuten), Konflikterkennung mit Feld-für-Feld-Zusammenführung.'],
@@ -1733,7 +1747,8 @@ const CHANGELOG=[
   ['verb','Globale Suche, Checkliste mit Zuständigkeit, Priorität und Status, kontextbezogene ⓘ-Erklärungen, Info-Menü und schwäbische Anleitung für Luis.'],
   ['beh','Anhänge wurden in 0.7 nicht mehr im Backup gesichert – jetzt wieder vollständig enthalten.'],
   ['beh','Feste, erfundene Wechselkurse aus 0.4–0.7 entfernt; Fremdwährungsbeträge werden nicht mehr ungefragt umgerechnet.'],
-  ['beh','Uneinheitliche Größenangaben bei Dateien (25 MB vs. 100 MB) vereinheitlicht.']]},
+  ['wich','Abrechnung jetzt immer in Euro. Ausgaben in AUD/SGD bekommen einen manuell eingetragenen Kurs; der zuletzt genutzte Kurs wird vorgeschlagen, fehlende Kurse lassen sich gesammelt nachtragen.'],
+  ['verb','Dateigrenze auf 100 MB je Datei erhöht; Backup und Import verarbeiten Dateien einzeln, damit auch Hunderte Fotos auf dem iPhone funktionieren. Speicheranzeige in der Datenverwaltung.']]},
  {v:'0.7',date:'',items:[['neu','Dokumente separat im gemeinsamen OneDrive-Ordner, schwäbische Anleitung.']]},
  {v:'0.6',date:'',items:[['neu','Gemeinsamer OneDrive-Ordner mit zwei Microsoft-Konten, unveränderliche Versionen und Konfliktstopp.']]},
  {v:'0.5',date:'',items:[['beh','Startfehler behoben; Menü, Unterkunftsnächte, Wasserfall, Originalwährungen, Komplettbackup.']]},
@@ -1746,10 +1761,10 @@ const HELP={
  what:`<p>Coastline ist euer gemeinsamer Reisebegleiter für die Australien-Reise: <b>Tagesplan, Unterkünfte, Transporte, Tickets und die faire Abrechnung</b> zwischen Felix und Luis – an einem Ort statt verteilt auf Kalender, Notizen, E-Mails und Tricount.</p><p><b>Grundprinzip:</b> Einmal eingeben, überall sehen. Die Krokodiltour mit Ticket und 120 AUD steht im Tagesplan, das Ticket im Archiv und die Kosten in der Reisekasse – es ist immer derselbe Datensatz.</p>`,
  start:`<ol class="stepper"><li><b>Reise anlegen</b><div class="small muted">Mehr → Einstellungen → Reise (Name, erster und letzter Tag, Felix & Luis).</div></li><li><b>Etappen & Tagesorte</b> <span class="opt">optional</span><div class="small muted">Einstellungen → Etappen / Tagesorte. Der Tagesort wird beim Eintragen automatisch vorgeschlagen.</div></li><li><b>Einträge hinzufügen</b><div class="small muted">Großer <span class="kbd">＋</span>-Knopf. Wähle z. B. „Unterkunft“ – der Assistent führt dich durch. Pflichtfelder haben ein <span class="req">*</span>.</div></li><li><b>Tickets ablegen</b><div class="small muted">Im Assistenten Schritt „Tickets & Dokumente“ → 📷 Foto oder 📄 Datei.</div></li><li><b>Ausgaben erfassen</b><div class="small muted">Direkt beim Eintrag (Schritt „Kosten“) oder über ＋ → Ausgabe.</div></li><li><b>Mit Luis teilen</b><div class="small muted">Mehr → OneDrive & Teilen (einmalige Einrichtung).</div></li></ol>`,
  where:`<ul><li><b>Auf deinem Gerät:</b> Alle Daten liegen zuerst im Browser (Safari/Chrome) dieses Geräts – auch offline. Dateien im Dokumentenspeicher des Browsers.</li><li><b>In OneDrive</b> (wenn verbunden): Ordner „${ROOT_FOLDER}“ in Felix’ OneDrive. Darin <code>${DATA_FILE}</code> (alle Reisedaten) und <code>${DOC_FOLDER}/</code> (alle Tickets als Originaldateien, eindeutig benannt).</li><li><b>Im Backup:</b> Die ZIP-Datei aus „Datenverwaltung“ enthält alles inklusive Dateien.</li><li><b>Wichtig:</b> Jeder Browser und jede Adresse hat einen eigenen Speicher. Wenn du Coastline unter einer neuen Adresse öffnest (z. B. erstmals über GitHub Pages statt als Datei) oder als Homescreen-App statt in Safari, siehst du dort erst nach OneDrive-Sync oder Backup-Import deine Daten.</li><li><b>Nicht in GitHub:</b> GitHub Pages stellt nur die App bereit. Eure Reisedaten landen nie bei GitHub.</li></ul>`,
- money:`<p><b>Zwei Fragen pro Ausgabe:</b></p><ol><li><b>Wer hat bezahlt?</b> – wer das Geld ausgelegt hat.</li><li><b>Wie wird aufgeteilt?</b> – wer welchen Anteil trägt.</li></ol><p><b>Rechenregel:</b> Saldo = gezahlt − eigener Anteil. Plus = bekommt Geld, Minus = schuldet Geld. Alle Ausgaben werden miteinander verrechnet.</p><div class="infobox"><b>Beispiel 1:</b> Felix zahlt 120 AUD Krokodiltour, 50/50 → Luis schuldet Felix 60 AUD.<br><b>Beispiel 2:</b> Felix zahlt 100 (50/50), Luis zahlt 60 (50/50) → Luis schuldet Felix netto 20 AUD.<br><b>Beispiel 3:</b> 300 AUD, Felix zahlt 200, Luis 100, jeder trägt 150 → Luis schuldet Felix 50 AUD.</div><p><b>Ausgleich:</b> Überweist Luis Felix 20 AUD, erfasse unter Reisekasse „Ausgleich erfassen“ mit Status „bestätigt“. Die Schuld sinkt, die Gesamtausgaben bleiben gleich.</p><p><b>Fremdwährung:</b> Zahlt ihr in EUR oder SGD, wähle die Währung und trage optional den Kurs ein (z. B. aus der Kreditkartenabrechnung). Ohne Kurs rechnet Coastline diese Beträge getrennt ab und zeigt „Umrechnung fehlt“ – nie eine falsche Summe.</p><p><b>Rundung:</b> centgenau; ein übrig bleibender Cent geht nach fester Reihenfolge an die erste Person.</p>`,
+ money:`<p><b>Zwei Fragen pro Ausgabe:</b></p><ol><li><b>Wer hat bezahlt?</b> – wer das Geld ausgelegt hat.</li><li><b>Wie wird aufgeteilt?</b> – wer welchen Anteil trägt.</li></ol><p><b>Rechenregel:</b> Saldo = gezahlt − eigener Anteil. Plus = bekommt Geld, Minus = schuldet Geld. Alle Ausgaben werden miteinander verrechnet.</p><div class="infobox"><b>Beispiel 1:</b> Felix zahlt 120 € Krokodiltour, 50/50 → Luis schuldet Felix 60 €.<br><b>Beispiel 2:</b> Felix zahlt 100 € (50/50), Luis zahlt 60 € (50/50) → Luis schuldet Felix netto 20 €.<br><b>Beispiel 3:</b> 300 €, Felix zahlt 200, Luis 100, jeder trägt 150 → Luis schuldet Felix 50 €.</div><p><b>Ausgleich:</b> Überweist Luis Felix 20 €, erfasse unter Reisekasse „Ausgleich erfassen“ mit Status „bestätigt“. Die Schuld sinkt, die Gesamtausgaben bleiben gleich.</p><p><b>Alles in Euro:</b> Abgerechnet wird immer in Euro. Zahlt ihr in Australien in AUD (oder in Singapur in SGD), wähle die Währung und trage den Kurs ein, z. B. „1 AUD = 0,61 EUR“ aus der Kreditkartenabrechnung. Coastline schlägt beim nächsten Mal deinen letzten Kurs vor. Ohne Kurs wird der Betrag getrennt geführt („Umrechnung fehlt“) – nie mit einem erfundenen Kurs. Fehlende Kurse kannst du unter Reisekasse für alle auf einmal nachtragen.</p><p><b>Rundung:</b> centgenau; ein übrig bleibender Cent geht nach fester Reihenfolge an die erste Person.</p>`,
  sync:`<p><b>So funktioniert’s:</b> Felix legt einmalig den Ordner „${ROOT_FOLDER}“ in seinem OneDrive an und lädt Luis per E-Mail ein (Recht „Kann bearbeiten“). Beide melden sich mit ihrem <b>eigenen</b> Microsoft-Konto an – nie Passwörter teilen. Tickets, die Luis hochlädt, landen in Felix’ OneDrive.</p><p><b>Wann wird abgeglichen?</b> Etwa 4 Sekunden nach jeder Änderung, alle 5 Minuten, beim Öffnen der App und mit <b>↻ Jetzt synchronisieren</b>.</p><p><b>Status oben rechts:</b> Synchronisiert · Änderungen ausstehend · Wird gespeichert · Offline · Fehler · Konflikt · Anmeldung nötig. Ohne Verbindung arbeitest du normal weiter.</p><p><b>Konflikte:</b> Ändert ihr verschiedene Felder (Felix den Titel, Luis die Uhrzeit), wird automatisch zusammengeführt. Ändert ihr dasselbe Feld unterschiedlich, zeigt Coastline beide Versionen und du entscheidest.</p><p><b>Dokument-Status:</b> 📱 Nur lokal · ⏳ Ausstehend · ☁ In OneDrive · ⚠ Fehlgeschlagen. Erst „In OneDrive“ heißt: der andere kann die Datei öffnen.</p><button class="btn soft sm" onclick="go('cloud')">Zur Einrichtung →</button>`,
  backup:`<p><b>Vollständiges Backup (ZIP):</b> Mehr → Datenverwaltung → „Vollständiges Backup herunterladen“. Enthält alle Daten und alle Dateien mit Prüfsummen, Dateiname z. B. <code>Coastline_Backup_${todayISO()}.zip</code>. Empfehlung: einmal pro Woche, zusätzlich in iCloud/OneDrive ablegen.</p><p><b>Wiederherstellen:</b> „Backup hochladen / wiederherstellen“ → Datei wählen → Vorschau prüfen → „Zusammenführen“ (ergänzt) oder „Vollständig wiederherstellen“ (ersetzt). Vorher wird automatisch eine Sicherheitskopie angelegt. Eine defekte Datei ändert nichts.</p><p><b>JSON-Schnellexport:</b> nur Daten, <b>ohne</b> Tickets/Fotos – kein vollständiges Backup.</p><p>Auch Backups aus Coastline 0.x (JSON) können eingelesen werden.</p>`,
- docs:INFO.docs+`<p class="mt">Dateien bis 25 MB: PDF, JPG, PNG, WEBP. Auf dem iPhone öffnet „📷 Foto aufnehmen“ direkt die Kamera. „Verknüpfung lösen“ entfernt eine Datei nur vom Eintrag; „Löschen“ im Archiv entfernt sie ganz.</p>`,
+ docs:INFO.docs+`<p class="mt">Dateien bis 100 MB je Datei: PDF, JPG, PNG, WEBP – beliebig viele, begrenzt nur durch den Gerätespeicher und euer OneDrive. Auf dem iPhone öffnet „📷 Foto aufnehmen“ direkt die Kamera. „Verknüpfung lösen“ entfernt eine Datei nur vom Eintrag; „Löschen“ im Archiv entfernt sie ganz.</p>`,
  status:INFO.status,
  felix:`<p>Damit Luis mitmachen kann, muss Coastline unter einer festen <b>https-Adresse</b> laufen. Kostenlos geht das mit GitHub Pages (die App ist dann öffentlich abrufbar – eure <b>Daten nicht</b>, die liegen nur im Browser und in OneDrive).</p>
  <ol class="stepper"><li><b>GitHub-Konto</b><div class="small muted">Auf <a href="https://github.com/signup" target="_blank" rel="noopener">github.com</a> kostenlos registrieren.</div></li>
@@ -1780,7 +1795,7 @@ function viewLuis(){
   ${s('🧭 2. D’ Reise uffmacha',`<p>Nach em Verbinda lädt Coastline glei d’ gemeinsame Reise. Ganz oba links (bzw. oba in dr Mitte) stoht dr Reisename – druff drucka, wenn’s mal mehr als oi Reise geit. Unta hosch d’ Leischte: <b>Übersicht</b>, <b>Reiseplan</b>, <b>＋</b>, <b>Reisekasse</b>, <b>Mehr</b>.</p>`)}
   ${s('📅 3. Was isch heit los? – Dr Tagesplan',`<ul><li><b>Übersicht</b>: Was heit und morga isch, d’ nägschte Buchung mit Ticket-Knopf, wo mr heit nächtiget, und wer wem wie viel schuldet. Morgens oimol neigucka – fertig.</li><li>D’ 7 kloine Kästla bei dr Unterkunft: <b>grün</b> = bucht, <b>gelb</b> = no it fix, <b>rot</b> = do pennet mr no unter dr Brück. Rot heißt: handla!</li><li><b>Reiseplan</b>: Oba d’ Däg durchwischa, oin Tag adrucka. Do siehsch alles mit Uhrzeit, drunter „Ohne feste Uhrzeit“. Über dr Auswahl oba kasch au uff <b>Kalender</b>, <b>Etappen</b> oder <b>Alle Einträge</b> wechsla.</li></ul>`)}
   ${s('🐊 4. A Aktivität mit Ticket eitraga',`<ol><li>Uff dr große <b>＋</b> drucka → <b>Aktivität</b>.</li><li>Nama nei („Krokodiltour“), Datum stimmt meischtens scho, Uhrzeit wenn’d se woisch. <b>Weiter</b>.</li><li>Ort und Buchungsnummer kasch, musch aber it. <b>Weiter</b>.</li><li><b>📷 Foto aufnehmen</b> – Ticket fotografiera – oder <b>📄 Datei wählen</b> fürs PDF. Des Ticket hängt dann direkt an dr Tour UND liegt im <b>Dokumente</b>-Archiv. Oi Datei, it zwoi.</li><li>Bei <b>Kosten</b> glei dr Preis neitippa (siehe Punkt 5). <b>Weiter</b> → kurz <b>Prüfen</b> → <b>Speichern</b>. Do kommt a grüner Haka und d’App sagt dir, wo’s überall auftaucht.</li></ol><p>Was mit Stern <span class="req">*</span> isch, muss nei. Älles andere isch freiwillig – it rumdoktera, oifach weiter.</p>`)}
-  ${s('💰 5. Ausgab richtig aufteila – des isch dr Kern!',`<p>Zwoi Froga, bitte it durchanander bringa:</p><ol><li><b>Wer hat bezahlt?</b> – wer’s Geldbeutele zückt hot.</li><li><b>Wie wird aufgeteilt?</b> – wer’s am End wirklich zahla muss.</li></ol><div class="infobox"><b>Beispiel:</b> Du zahlsch 120 AUD für d’ Krokodiltour, 50/50 → d’App sagt: <b>Felix → Luis: 60 AUD</b>. Do brauchsch koin Taschenrechner und koi Tricount meh.</div><ul><li><b>50 / 50</b>: jeder d’ Hälfte – dr Normalfall.</li><li><b>Nur Luis trägt die Kosten</b>: z. B. dei Känguru-Kuscheltier, wo dr Felix zahlt hot.</li><li><b>Individuelle Beträge</b> oder <b>Prozentual</b>: wenn’s ungrad isch. D’App passt uff, dass d’ Summ genau stimmt, sonscht lässt se di it speichera. Streng, aber gerecht.</li><li><b>Mehrere zusammen</b>: wenn ihr beide was hiegleggt hent.</li><li>In Euro oder Singapur-Dollar zahlt? Währung umstella. Kurs eitraga, wenn d’ ihn woisch – sonscht rechnet d’App des separat und schwindelt koi falsche Summ zamma.</li></ul><p>Wenn’d dem Felix Geld zrückgibsch: <b>Reisekasse → Ausgleich erfassen</b>, Status <b>bestätigt</b>. Dann isch d’ Schuld weg – und d’ Reisekoschta werdet trotzdem it meh.</p>`)}
+  ${s('💰 5. Ausgab richtig aufteila – des isch dr Kern!',`<p>Zwoi Froga, bitte it durchanander bringa:</p><ol><li><b>Wer hat bezahlt?</b> – wer’s Geldbeutele zückt hot.</li><li><b>Wie wird aufgeteilt?</b> – wer’s am End wirklich zahla muss.</li></ol><div class="infobox"><b>Beispiel:</b> Du zahlsch 120 € für d’ Krokodiltour, 50/50 → d’App sagt: <b>Felix → Luis: 60 €</b>. Do brauchsch koin Taschenrechner und koi Tricount meh.</div><ul><li><b>50 / 50</b>: jeder d’ Hälfte – dr Normalfall.</li><li><b>Nur Luis trägt die Kosten</b>: z. B. dei Känguru-Kuscheltier, wo dr Felix zahlt hot.</li><li><b>Individuelle Beträge</b> oder <b>Prozentual</b>: wenn’s ungrad isch. D’App passt uff, dass d’ Summ genau stimmt, sonscht lässt se di it speichera. Streng, aber gerecht.</li><li><b>Mehrere zusammen</b>: wenn ihr beide was hiegleggt hent.</li><li>Abgrechnet wird älles in <b>Euro</b>. In Australien mit Dollar zahlt? Währung uff <b>AUD</b> stella und dr Kurs eitraga (steht uff dr Kreditkartaabrechnung). D’App merkt sich dein letzta Kurs und schlägt’n vor – kurz gucka, ob er no stimmt. Ohne Kurs rechnet se des separat und schwindelt koi falsche Summ zamma.</li></ul><p>Wenn’d dem Felix Geld zrückgibsch: <b>Reisekasse → Ausgleich erfassen</b>, Status <b>bestätigt</b>. Dann isch d’ Schuld weg – und d’ Reisekoschta werdet trotzdem it meh.</p>`)}
   ${s('🔄 6. Synchronisiera, sonscht gibt’s a Durchanand',`<ul><li>Oba rechts siehsch dr Status. <b>Synchronisiert</b> mit grünem Pünktle = älles beianand.</li><li>D’App gleicht vo selber ab: kurz nach jeder Änderung und älle 5 Minuta. Pressiert’s, druck uff <b>↻ Jetzt synchronisieren</b>.</li><li>Ohne Netz im Outback? Wurscht – weiterschaffa, d’App überträgt’s später.</li><li>Stoht <b>Konflikt</b> do, hent ihr zwoi gleichzeitig s’ Gleiche gändert. Koi Panik: d’App zeigt beide Versiona, du suchsch aus. Nix wird hälinga überschrieba.</li><li>Bei Dokumenta hoißt <b>☁ In OneDrive</b>: dr Felix ka’s jetzt au aschaua. <b>⏳ Ausstehend</b>: no a bissle Geduld.</li><li>Stoht <b>Anmeldung nötig</b> do: oifach neu amelda. Microsoft will des ab und zu, des isch it dei Schuld.</li></ul>`)}
   ${s('💾 7. Backup – für dr Fall, dass s’ Handy in dr Donau landet',`<p><b>Mehr → Datenverwaltung → Vollständiges Backup herunterladen</b>. Des geit a ZIP mit älle Däta und Tickets. Oimol d’ Woch macha und in d’ iCloud oder OneDrive lega.</p><p>Zrückhola: <b>Backup hochladen / wiederherstellen</b>. Erscht zeigt d’App, was drin isch, dann wählsch <b>Zusammenführen</b> (ergänza) oder <b>Vollständig wiederherstellen</b> (ersetza). Obacht: Ersetza betrifft au dem Felix sei Asicht. Lieber vorher mitanand schwätza.</p><p>Dr <b>JSON-Schnellexport</b> hot <b>koine</b> Tickets dabei – des isch koi richtigs Backup.</p>`)}
   ${s('🍺 8. No a paar Tipps vom Oberschwoba',`<ul><li>Nix uff <b>Gebucht</b> setza, bloß weil’s schee aussieht. Erscht wenn d’ Bestätigung do isch.</li><li>Bei Dokumenta an gscheita Nama: „Boardingpass SIN–SYD Luis“ hilft meh als „IMG_4711“.</li><li>Bei „Zuständig“ in dr <b>Checkliste</b> di selber eitraga, no woiß dr Felix, dass’d dra bisch.</li><li>Und wenn gar nix goht: <b>Mehr → Info & Hilfe</b>, oder dr Felix froga. Der hot des Glump schließlich aagschafft.</li></ul><p class="b">So Luis, jetzt bisch grüschtet. Auf goht’s – des wird a saumäßig scheene Reis! 🦘🌊</p>`)}
@@ -1789,7 +1804,7 @@ function viewLuis(){
 
 /* ===== Start ===== */
 (async function init(){
-  loadState();
+  loadState();euroUpgrade();
   handleJoinHash();
   if(!PREFS.activeTrip||!S.trips.some(t=>t.id===PREFS.activeTrip&&!t.deleted)){PREFS.activeTrip=S.trips.find(t=>!t.deleted)?.id||'';savePrefs()}
   window.addEventListener('hashchange',()=>{SEEN_ROUTES++;if($('#sheet')&&!(WZ&&WZ.dirty&&!WZ.saved))closeSheet(true);render();scrollTo(0,0)});
