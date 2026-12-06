@@ -278,6 +278,8 @@ details.acc .sumhint{font-weight:600;color:var(--muted);font-size:12.5px}
 .tag.neu{background:var(--greenSoft);color:var(--green)}.tag.verb{background:var(--seaSoft);color:var(--sea)}.tag.beh{background:#eef0fb;color:#4d55b8}.tag.wich{background:var(--coralSoft);color:#b2522c}
 .swabian{background:linear-gradient(135deg,#fffaf0,#fff3dc);border:1px solid #f1dfb5;border-radius:16px;padding:4px 14px 10px}
 code{background:#eef3f4;border-radius:6px;padding:1px 6px;font-size:.9em;overflow-wrap:anywhere}
+.ro [onclick*="startWizard"],.ro [onclick*="editEntry"],.ro [onclick*="stageForm"],.ro [onclick*="delete"],.ro .fab,.ro .add-big{display:none!important}
+.ro .tabbar{grid-template-columns:repeat(2,1fr)}
 .kbd{display:inline-block;border:1px solid #cdd9dc;border-bottom-width:2px;border-radius:7px;padding:0 6px;font-size:12px;font-weight:700;background:#fff}
 </style></head>
 <body><div class="shell"><aside class="side" id="side" aria-label="Navigation"></aside>
@@ -286,7 +288,7 @@ code{background:#eef3f4;border-radius:6px;padding:1px 6px;font-size:.9em;overflo
 <script>
 "use strict";
 /* ===== Coastline core: Datenmodell, Geldlogik, Migration, Merge (ohne DOM, testbar) ===== */
-const APP_VERSION='2.2.0', APP_DATE='2026-12-06', SCHEMA=2, STORE_KEY='coastline_v2';
+const APP_VERSION='2.3.0', APP_DATE='2026-12-06', SCHEMA=2, STORE_KEY='coastline_v2';
 const CURRENCIES=['EUR','AUD','SGD','USD','NZD','GBP','CHF','JPY'];
 const COLLS=['trips','stages','entries','docs','expenses','settlements','tasks'];
 const STATUS=['Idee','Geplant','Reserviert','Gebucht','Erledigt','Storniert'];
@@ -561,14 +563,14 @@ function loadState(){
   persist();
 }
 let MIGRATED=false,MIGRATION_ERROR='',SAVE_FAILED=false;
-function persist(){try{localStorage.setItem(STORE_KEY,JSON.stringify(S));SAVE_FAILED=false;return true}catch(e){SAVE_FAILED=true;toast('⚠️ Speichern im Browser fehlgeschlagen: '+e.message);return false}}
+function persist(){if(READONLY)return true;try{localStorage.setItem(STORE_KEY,JSON.stringify(S));SAVE_FAILED=false;return true}catch(e){SAVE_FAILED=true;toast('⚠️ Speichern im Browser fehlgeschlagen: '+e.message);return false}}
 /** Speichern + Sync anstoßen */
-function commit(silent){const ok=persist();if(!silent&&typeof syncSchedule==='function')syncSchedule();return ok}
+function commit(silent){if(READONLY){toast('Nur ansehen – Änderungen sind nicht möglich');return false}const ok=persist();if(!silent&&typeof syncSchedule==='function')syncSchedule();return ok}
 
 /* ---------- Zugriff ---------- */
 const trip=()=>S.trips.find(t=>t.id===PREFS.activeTrip&&!t.deleted)||S.trips.find(t=>!t.deleted);
 const people=()=>trip()?.people||['Felix','Luis'];
-const base=()=>trip()?.baseCurrency||'EUR';
+const base=()=>'EUR';
 const me=()=>PREFS.me||people()[0]||'Felix';
 const all=c=>{const t=trip();return t?S[c].filter(x=>!x.deleted&&x.tripId===t.id):[]};
 const byId=(c,id)=>S[c].find(x=>x.id===id&&!x.deleted);
@@ -615,7 +617,7 @@ function dayItems(d){
   }
   return out.sort((a,b)=>(a.sort||'99').localeCompare(b.sort||'99'));
 }
-function finance(){const t=trip();return t?computeFinance(t,all('expenses'),all('settlements')):null}
+function finance(){const t=trip();return t?computeFinance({...t,baseCurrency:'EUR'},all('expenses'),all('settlements')):null}
 function debtText(f){const b=f.buckets[f.base];if(!b.debts.length)return null;return b.debts}
 
 /* ---------- Routing ---------- */
@@ -627,7 +629,7 @@ const TITLES={home:'Übersicht',plan:'Reiseplan',docs:'Dokumente',money:'Reiseka
 const navOf=p=>({entry:'plan',tasks:'more',settings:'more',data:'more',cloud:'more',info:'more',search:'more',luis:'more'})[p]||p;
 
 function render(){
-  parseRoute();const t=trip(),p=ROUTE.p,np=navOf(p);
+  parseRoute();if(READONLY&&!['plan','info','cloud'].includes(ROUTE.p))ROUTE={p:'plan',a:ROUTE.p==='entry'?'':ROUTE.a};document.body.classList.toggle('ro',READONLY);if(READONLY)return renderViewer();const t=trip(),p=ROUTE.p,np=navOf(p);
   document.title='Coastline · '+(TITLES[p]||'Reise');
   $('#side').innerHTML=`<div class="brand"><i>🌊</i><div>coastline<small>FELIX × LUIS</small></div></div>
    <button class="nav-btn add-big" onclick="startWizard()"><span class="ic">＋</span>Hinzufügen</button>
@@ -681,7 +683,7 @@ function showInfo(k){ask('Kurz erklärt',INFO[k]||'',[{label:'Verstanden',value:
 function tlItem(it,opts={}){
   const e=it.e,docs=docsFor(e.id),ex=expensesFor(e.id),cost=ex.reduce((a,x)=>a+(x.currency===base()?x.amountMinor:0),0),foreign=ex.filter(x=>x.currency!==base());
   const time=it.time||'';const sub=[it.label,e.kind==='transport'&&(e.place||e.endPlace)?`${e.place||'?'} → ${e.endPlace||'?'}`:e.place,opts.showDate?fD(e.date):''].filter(Boolean).join(' · ');
-  return `<button class="tli ${e.status==='Storniert'?'cancel':''} ${opts.conflict?'conflict':''}" onclick="go('entry','${e.id}')">
+  return `<button class="tli ${e.status==='Storniert'?'cancel':''} ${opts.conflict?'conflict':''}" onclick="${READONLY?`roDetail('${e.id}')`:`go('entry','${e.id}')`}">
    <div class="tm">${time?esc(time):'<small>flexibel</small>'}${it.time&&e.endTime&&!it.label?`<small>bis ${esc(e.endTime)}</small>`:''}</div>
    <div class="ico k-${e.kind}">${kindIcon(e)}</div>
    <div style="min-width:0"><div class="t">${esc(entryTitle(e))}</div>${sub?`<div class="s">${esc(sub)}</div>`:''}
@@ -790,19 +792,19 @@ function planDay(){
   const strip=days.length?days:daysBetween(addDays(d,-3),addDays(d,10));if(!strip.includes(d))strip.push(d),strip.sort();
   const items=dayItems(d),stays=staysForNight(d),stage=stageFor(d),td=todayISO();
   const conf=timeConflicts(items.filter(i=>!i.label).map(i=>i.e));
-  const hints=[];
+  const hints=[];if(!READONLY){
   for(const [a,b] of conf)hints.push(`<div class="notice warn">⚠️ Zeitüberschneidung: <b>${esc(entryTitle(a))}</b> (${esc(a.time)}${a.endTime?'–'+esc(a.endTime):''}) und <b>${esc(entryTitle(b))}</b> (${esc(b.time)}). Das ist erlaubt – nur zur Info.</div>`);
   const seq=items.filter(i=>!i.label&&i.e.kind!=='note'&&i.e.status!=='Storniert');
   for(let i=1;i<seq.length;i++){const a=seq[i-1].e,b=seq[i].e;const pa=a.kind==='transport'?a.endPlace:a.place,pb=b.kind==='transport'?b.place:b.place;if(pa&&pb&&norm(pa)!==norm(pb)&&a.kind!=='transport'&&b.kind!=='transport'){hints.push(`<div class="notice info">🚐 Möglicher Ortswechsel: <b>${esc(pa)}</b> → <b>${esc(pb)}</b>. <button class="linkbtn" onclick='startWizard("transport",${attr(JSON.stringify({date:d,place:pa,endPlace:pb,time:a.endTime||'',category:'Transfer'}))})'>Transfer planen →</button></div>`)}}
   if(days.length&&d<t.end&&!stays.length)hints.push(`<div class="notice err">🛏️ Für die Nacht ${fD(d)} ist noch keine Unterkunft hinterlegt. <button class="linkbtn" onclick="startWizard('stay',{date:'${d}'})">Unterkunft hinzufügen →</button></div>`);
-  if(stays.length>1)hints.push(`<div class="notice warn">Zwei Unterkünfte überschneiden sich in dieser Nacht: ${stays.map(s=>esc(s.title)).join(' & ')}. Bitte prüfen.</div>`);
+  }if(stays.length>1&&!READONLY)hints.push(`<div class="notice warn">Zwei Unterkünfte überschneiden sich in dieser Nacht: ${stays.map(s=>esc(s.title)).join(' & ')}. Bitte prüfen.</div>`);
   const dueTasks=all('tasks').filter(x=>x.due===d&&x.status!=='erledigt');
   afterRender.push(()=>{const el=document.querySelector('.dchip.on');el&&el.scrollIntoView({inline:'center',block:'nearest'})});
   return `<div class="daystrip" role="tablist">${strip.map(x=>{const n=dayItems(x).length,ns=days.length&&x<t.end?nightState(x):'';return `<button class="dchip ${x===d?'on':''} ${x===td?'today':''}" onclick="openDay('${x}')" role="tab" aria-selected="${x===d}">${esc(WD.format(dd(x)))}<b>${+x.slice(8)}</b>${esc(MO.format(dd(x)))}<div class="dots">${n?'<i></i>'.repeat(Math.min(3,n)):''}${ns==='no'?'<i class="r"></i>':''}</div></button>`}).join('')}</div>
   <div class="grid" style="grid-template-columns:minmax(0,1fr)">
    <div class="card">
     <div class="spread" style="flex-wrap:wrap"><div><h2 style="font-size:21px">${esc(fDL(d))}</h2><div class="muted small">${days.includes(d)?`Reisetag ${days.indexOf(d)+1} von ${days.length}`:'außerhalb des Reisezeitraums'}${stage?' · Etappe '+esc(stage.title):''}</div></div>
-     <label class="row small" style="gap:6px">📍<input class="sel" style="min-height:38px;width:190px" placeholder="Tagesort, z. B. Cairns" value="${attr(dayPlace(d))}" onchange="setDayPlace('${d}',this.value)" aria-label="Tagesort"></label></div>
+     <label class="row small" style="gap:6px">📍<input class="sel" style="min-height:38px;width:190px" placeholder="Tagesort, z. B. Cairns" value="${attr(dayPlace(d))}" ${READONLY?'readonly':''} onchange="setDayPlace('${d}',this.value)" aria-label="Tagesort"></label></div>
     ${stays.length?stays.map(s=>`<button class="listrow" style="background:#f6f4fe;border-radius:14px;margin-top:12px;border:1px solid #e3def8" onclick="go('entry','${s.id}')"><span style="font-size:22px">🛏️</span><div class="grow"><div class="t">Übernachtung: ${esc(s.title)}</div><div class="s">Nacht ${diffDays(s.date,d)+1} von ${nightsOf(s)} · ${esc(s.address||s.place||'Adresse offen')}</div></div>${statusChip(s.status)}</button>`).join(''):''}
     <div class="stack mt">${hints.join('')}</div>
     <div class="mt">${timeline(d)||`<div class="empty">Noch keine Einträge für diesen Tag.<br><button class="btn soft sm" onclick="startWizard(null,{date:'${d}'})">＋ Eintrag hinzufügen</button></div>`}</div>
@@ -951,7 +953,7 @@ function viewMoney(){
     <div class="person-row tiny muted" style="padding-bottom:4px"><span>Person</span><span>bezahlt</span><span>Anteil</span></div>
     ${P.map(p=>`<div class="person-row"><span class="row" style="gap:8px">${avatar(p)}<b>${esc(p)}</b></span><span class="amount">${money(b.paid[p]||0)}</span><span class="amount muted">${money(b.share[p]||0)}</span></div>`).join('')}
     <div class="hint">„bezahlt“ = ausgelegt, „Anteil“ = wirtschaftlich getragen. ${ib('payer')}</div></div></div>
-  ${extra.map(x=>`<div class="notice warn mt">💱 <b>Umrechnung fehlt</b> für ${plural(x.count,'Ausgabe','Ausgaben')} in ${x.currency} (${fmtMoney(x.total,x.currency)}). Sie werden getrennt abgerechnet: ${x.debts.length?x.debts.map(d=>`${esc(d.from)} → ${esc(d.to)} ${fmtMoney(d.amountMinor,x.currency)}`).join(', '):'ausgeglichen'}. Trage einen Kurs ein, um sie in ${f.base} einzurechnen. ${ib('rate')}<br><button class="btn sm mt" onclick="bulkRate('${x.currency}')">Kurs für alle ${x.currency}-Ausgaben ohne Kurs eintragen</button></div>`).join('')}
+  ${extra.map(x=>`<div class="notice warn mt">💱 <b>Umrechnung fehlt</b> für ${plural(x.count,'Ausgabe','Ausgaben')} in ${x.currency} (${fmtMoney(x.total,x.currency)}). Sie werden getrennt abgerechnet: ${x.debts.length?x.debts.map(d=>`${esc(d.from)} → ${esc(d.to)} ${fmtMoney(d.amountMinor,x.currency)}`).join(', '):'ausgeglichen'}. Trage einen Kurs ein, um sie in ${f.base} einzurechnen. ${ib('rate')}<br><div class="row mt" style="gap:8px"><button class="btn sm" onclick="bulkRate('${x.currency}')">Kurs für alle eintragen</button><button class="btn ghost sm" onclick="actuallyEuro('${x.currency}')">Beträge waren eigentlich Euro</button></div></div>`).join('')}
   ${f.invalid.length?`<div class="notice err mt">⚠️ Nicht abgerechnet, weil unvollständig: ${f.invalid.map(i=>`<button class="linkbtn" onclick="openExpense('${i.e.id}')">${esc(i.e.title)}</button>`).join(', ')}. Meist fehlt der Zahler (aus einer älteren Version übernommen).</div>`:''}
   <div class="grid mt" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)" id="moneyGrid">
    <div class="card"><div class="card-head"><h3>Alle Ausgaben</h3></div>
@@ -998,7 +1000,7 @@ function viewSearch(){const q=ROUTE.a||'';afterRender.push(()=>{const i=$('#gq')
    res=`${es.length?`<div class="subhead">Reiseeinträge (${es.length})</div><div class="tl">${es.map(e=>tlItem({e,time:e.time},{showDate:true})).join('')}</div>`:''}${ds.length?`<div class="subhead">Dokumente (${ds.length})</div><div class="minidocs" style="flex-wrap:wrap">${ds.map(docChip).join('')}</div>`:''}${xs.length?`<div class="subhead">Ausgaben (${xs.length})</div><div class="card tight">${xs.map(expenseRow).join('')}</div>`:''}${ts.length?`<div class="subhead">Aufgaben (${ts.length})</div><div class="card tight">${ts.map(taskRow).join('')}</div>`:''}`||'<div class="empty">Nichts gefunden. Gesucht wird in Titeln, Orten, Buchungsnummern, Dokumentnamen, Ausgaben und Notizen (nicht im PDF-Text).</div>'}
   return `<div class="filters"><input id="gq" type="search" placeholder="z. B. Krokodil, Sydney, ABC123 …" value="${attr(q)}" oninput="clearTimeout(window._sq);window._sq=setTimeout(()=>history.replaceState(null,'','#/search/'+encodeURIComponent(this.value))||render(),300)" aria-label="Suchbegriff"></div>${res}`}
 function viewSettings(){const t=trip();
-  return `${t?`<div class="card"><div class="card-head"><h3>🧭 Aktuelle Reise</h3><button class="btn soft sm" onclick="tripForm('${t.id}')">Bearbeiten</button></div><dl class="kv"><dt>Name</dt><dd>${esc(t.name)}</dd><dt>Zeitraum</dt><dd>${t.start?`${fD(t.start)} – ${fD(t.end)} (${tripDays(t).length} Tage)`:'<span class="missing">noch offen</span>'}</dd><dt>Mitreisende</dt><dd>${t.people.map(esc).join(', ')}</dd><dt>Abrechnungswährung</dt><dd>${esc(t.baseCurrency)}</dd><dt>Zeitzone</dt><dd>${esc(t.timezone||'–')}</dd><dt>Budget</dt><dd>${t.budgetMinor?money(t.budgetMinor):'<span class="missing">nicht gesetzt</span>'}</dd></dl></div>`:''}
+  return `<div class="card tight mb">${[['cloud','☁','OneDrive & Teilen','Geräte verbinden, Luis & Zuschauer einladen',syncPillHTML()],['data','⇅','Datenverwaltung','Backup herunterladen & wiederherstellen',''],['info','ⓘ','Info & Hilfe','Anleitungen & Changelog',''],['luis','🥨','Hilfe für Luis','auf Schwäbisch','']].map(([k,ic,l,s,x])=>`<button class="listrow" onclick="go('${k}')"><span style="font-size:22px;width:30px;text-align:center">${ic}</span><div class="grow"><div class="t">${l}</div><div class="s">${s}</div></div>${x?`<span class="syncpill" style="box-shadow:none">${x}</span>`:''}<span class="muted" style="font-size:20px">›</span></button>`).join('')}</div>${t?`<div class="card"><div class="card-head"><h3>🧭 Aktuelle Reise</h3><button class="btn soft sm" onclick="tripForm('${t.id}')">Bearbeiten</button></div><dl class="kv"><dt>Name</dt><dd>${esc(t.name)}</dd><dt>Zeitraum</dt><dd>${t.start?`${fD(t.start)} – ${fD(t.end)} (${tripDays(t).length} Tage)`:'<span class="missing">noch offen</span>'}</dd><dt>Mitreisende</dt><dd>${t.people.map(esc).join(', ')}</dd><dt>Abrechnungswährung</dt><dd>${esc(t.baseCurrency)}</dd><dt>Zeitzone</dt><dd>${esc(t.timezone||'–')}</dd><dt>Budget</dt><dd>${t.budgetMinor?money(t.budgetMinor):'<span class="missing">nicht gesetzt</span>'}</dd></dl></div>`:''}
   <div class="card mt"><div class="card-head"><h3>👤 Wer bist du auf diesem Gerät?</h3></div><p class="small muted" style="margin-top:0">Wird bei jeder Änderung als Bearbeiter gespeichert und als Standard-Zahler vorgeschlagen.</p><div class="seg">${people().map(p=>`<button class="${me()===p?'on':''}" onclick="PREFS.me='${attr(p)}';savePrefs();render();toast('Hallo ${attr(p)}!')">${esc(p)}</button>`).join('')}</div></div>
   ${t?`<details class="acc"><summary>🧭 Etappen <span class="sumhint">${all('stages').length}</span></summary><div class="acc-b">${planStages()}</div></details>
   <details class="acc"><summary>📍 Tagesorte (Reiseverlauf) <span class="sumhint">werden beim Eintragen vorgeschlagen</span></summary><div class="acc-b"><div style="max-height:50vh;overflow:auto">${tripDays(t).map(d=>`<div class="spread small" style="padding:5px 0;border-bottom:1px solid var(--line)"><span>${fD(d)}</span><input class="sel" style="min-height:36px;width:60%" value="${attr(dayPlace(d))}" placeholder="Ort" onchange="setDayPlace('${d}',this.value)"></div>`).join('')||'<span class="muted">Erst Zeitraum festlegen.</span>'}</div></div></details>`:''}
@@ -1014,7 +1016,7 @@ function tripForm(id){const t=id?S.trips.find(x=>x.id===id):{name:'',start:'',en
   <div class="field"><label>Startort <span class="opt">optional</span></label><input id="tSP" value="${attr(t.startPlace||'')}" placeholder="Memmingen"></div><div class="field"><label>Endort <span class="opt">optional</span></label><input id="tEP" value="${attr(t.endPlace||'')}" placeholder="Cairns"></div></div>
   <div class="field"><label>Mitreisende</label><input id="tP" value="${attr(t.people.join(', '))}"><span class="hint">Mit Komma trennen. Für Coastline sind es Felix und Luis.</span></div>
   ${!id?`<div class="field"><label>Wer bist du?</label><select id="tMe">${t.people.map(p=>`<option>${esc(p)}</option>`).join('')}</select></div>`:''}
-  <details class="acc"><summary>Weitere Einstellungen <span class="sumhint">Währung, Zeitzone, Budget</span></summary><div class="acc-b"><div class="fgrid"><div class="field"><label>Abrechnungswährung ${ib('rate')}</label><select id="tC">${CURRENCIES.map(c=>`<option ${c===t.baseCurrency?'selected':''}>${c}</option>`).join('')}</select></div><div class="field"><label>Zeitzone am Reiseziel</label><select id="tZ">${TZS.map(z=>`<option ${z===t.timezone?'selected':''}>${z}</option>`).join('')}</select></div><div class="field"><label>Budget gesamt <span class="opt">optional</span></label><input id="tB" inputmode="decimal" value="${t.budgetMinor?minorToInput(t.budgetMinor,t.baseCurrency):''}" placeholder="z. B. 8000"></div></div>${id&&all('expenses').length?'<div class="notice warn">Ein Wechsel der Abrechnungswährung rechnet nichts um: Ausgaben in anderen Währungen brauchen dann einen Kurs.</div>':''}</div></details><div class="ferr" id="tErr"></div>`,
+  <details class="acc"><summary>Weitere Einstellungen <span class="sumhint">Währung, Zeitzone, Budget</span></summary><div class="acc-b"><div class="fgrid"><div class="field"><label>Abrechnungswährung ${ib('rate')}</label><input id="tC" value="EUR" readonly><span class="hint">Fest: Es wird immer in Euro abgerechnet.</span></div><div class="field"><label>Zeitzone am Reiseziel</label><select id="tZ">${TZS.map(z=>`<option ${z===t.timezone?'selected':''}>${z}</option>`).join('')}</select></div><div class="field"><label>Budget gesamt <span class="opt">optional</span></label><input id="tB" inputmode="decimal" value="${t.budgetMinor?minorToInput(t.budgetMinor,t.baseCurrency):''}" placeholder="z. B. 8000"></div></div>${id&&all('expenses').length?'<div class="notice warn">Ein Wechsel der Abrechnungswährung rechnet nichts um: Ausgaben in anderen Währungen brauchen dann einen Kurs.</div>':''}</div></details><div class="ferr" id="tErr"></div>`,
   `<span class="grow"></span><button class="btn ghost" onclick="closeSheet()">Abbrechen</button><button class="btn" onclick="saveTrip('${id||''}')">${id?'Speichern':'Reise anlegen →'}</button>`)}
 function saveTrip(id){const N=$('#tN').value.trim(),s=$('#tS').value,e=$('#tE').value,P=[...new Set($('#tP').value.split(',').map(x=>x.trim()).filter(Boolean))],c=$('#tC').value,b=$('#tB').value.trim();
   const err=m=>{$('#tErr').textContent=m};if(!N)return err('Bitte einen Namen eingeben.');if(!dateOK(s)||!dateOK(e))return err('Bitte ersten und letzten Reisetag wählen.');if(e<s)return err('Der letzte Reisetag liegt vor dem ersten.');if(P.length<1)return err('Mindestens eine Person eintragen.');
@@ -1038,7 +1040,7 @@ function createDemoTrip(){
   E({kind:'stay',title:'Brisbane Apartment (Test)',date:d(4),endDate:d(6),category:'Apartment / Airbnb',status:'Reserviert',place:'Brisbane'});
   E({kind:'transport',title:'Mietwagen Brisbane → Noosa',date:d(6),time:'10:00',place:'Brisbane',endPlace:'Noosa',category:'Auto / Mietwagen',status:'Geplant'});
   const ex=(title,amt,payer,date,cat,link,cur='AUD',rate=0.61)=>upsert('expenses',{id:uid(),tripId:id,title,amountMinor:amt,currency:cur,rate:cur==='EUR'?null:rate,rateNote:cur==='EUR'?'':'Testkurs (Beispiel)',date,category:cat,method:'Karte',note:'',linkedId:link||'',payMode:'single',payments:[{person:payer,amountMinor:amt}],splitMode:'equal',splitOnly:'',splits:splitEqual(amt,T.people),splitPct:null},true);
-  ex('Krokodiltour (Test)',12000,'Felix',d(11),'Aktivität',croc.id);ex('Opera House Führung',9800,'Luis',d(2),'Aktivität',tour.id);ex('Woolworths Einkauf',6420,'Felix',d(1),'Einkauf / Supermarkt');ex('Hostel Anzahlung',29000,'Felix',d(-20),'Unterkunft',null,'EUR');ex('Flughafen-Snack Wien',1800,'Luis',d(-1),'Essen & Trinken',null,'EUR');ex('Taxi Flughafen Sydney',5500,'Luis',d(0),'Transport',null,'AUD',null);
+  ex('Krokodiltour (Test)',12000,'Felix',d(11),'Aktivität',croc.id);ex('Opera House Führung',9800,'Luis',d(2),'Aktivität',tour.id);ex('Woolworths Einkauf',6420,'Felix',d(1),'Einkauf / Supermarkt');ex('Hostel Anzahlung',29000,'Felix',d(-20),'Unterkunft',null,'EUR');ex('Flughafen-Snack Wien',1800,'Luis',d(-1),'Essen & Trinken',null,'EUR');ex('Taxi Flughafen Sydney',5500,'Luis',d(0),'Transport');
   upsert('tasks',{id:uid(),tripId:id,title:'ETA-Visum beantragen',owner:'Luis',due:d(-1),priority:'hoch',status:'offen',linkedId:'',notes:''},true);
   upsert('tasks',{id:uid(),tripId:id,title:'Krokodiltour-Ticket ausdrucken',owner:'Felix',due:d(10),priority:'mittel',status:'offen',linkedId:croc.id,notes:''},true);
   commit();toast('🧪 Testreise angelegt – unter Einstellungen → Alle Reisen wieder löschbar');go('home');
@@ -1050,9 +1052,17 @@ function bulkRate(cur){const l=all('expenses').filter(x=>x.currency===cur&&!(x.r
   sheet(`Kurs für ${cur} nachtragen`,`<p class="small muted" style="margin-top:0">${plural(l.length,'Ausgabe','Ausgaben')} in ${cur} haben noch keinen Kurs. Der Kurs wird bei jeder dieser Ausgaben fest gespeichert. Bereits umgerechnete Ausgaben bleiben unverändert.</p><div class="field"><label>1 ${cur} = ? ${base()}</label><input id="brR" inputmode="decimal" value="${sug?String(sug).replace('.',','):''}" placeholder="z. B. 0,61"></div><div class="field"><label>Quelle / Datum <span class="opt">optional</span></label><input id="brN" placeholder="z. B. Kreditkarte Dezember"></div><div class="ferr" id="brE"></div><details class="acc"><summary>Betroffene Ausgaben</summary><div class="acc-b small">${l.map(x=>`${fD(x.date)} · ${esc(x.title)} · ${fmtMoney(x.amountMinor,cur)}`).join('<br>')}</div></details>`,
   `<span class="grow"></span><button class="btn ghost" onclick="closeSheet()">Abbrechen</button><button class="btn" onclick="applyBulkRate('${cur}')">Kurs übernehmen</button>`)}
 function applyBulkRate(cur){const r=Number($('#brR').value.trim().replace(',','.'));if(!(r>0))return $('#brE').textContent='Bitte einen Kurs größer 0 eingeben, z. B. 0,61.';const n=$('#brN').value.trim();let c=0;for(const x of all('expenses'))if(x.currency===cur&&!(x.rate>0)){upsert('expenses',{...x,rate:r,rateNote:n});c++}commit();closeSheet(true);toast(`✓ Kurs bei ${plural(c,'Ausgabe','Ausgaben')} gespeichert – Salden neu berechnet`);render()}
-function euroUpgrade(){if(PREFS.eurUpgrade)return;let changed=0;for(const t of S.trips)if(!t.deleted&&t.baseCurrency!=='EUR'){upsert('trips',{...t,baseCurrency:'EUR',budgetMinor:null});changed++}PREFS.eurUpgrade=1;savePrefs();if(changed){commit();const n=S.expenses.filter(x=>!x.deleted&&x.currency!=='EUR'&&!(x.rate>0)).length;if(n)setTimeout(()=>ask('Abrechnung jetzt in Euro','Coastline rechnet ab sofort alles in Euro ab. '+plural(n,'Ausgabe ist','Ausgaben sind')+' in einer anderen Währung (z. B. AUD) erfasst und braucht noch einen Wechselkurs. Unter Reisekasse kannst du ihn mit einem Klick für alle nachtragen.',[{label:'Zur Reisekasse',value:1},{label:'Später',value:0,cls:'ghost'}]).then(v=>v&&go('money')),600)}}
+async function actuallyEuro(cur){const l=all('expenses').filter(x=>x.currency===cur&&!(x.rate>0));if(!await confirmDlg('Beträge in Euro umstellen?',`Bei ${plural(l.length,'Ausgabe','Ausgaben')} wird die Währung von ${cur} auf Euro geändert – <b>ohne Umrechnung</b>, der Betrag bleibt gleich (z. B. 55,00 ${cur} → 55,00 €). Nur wählen, wenn ihr in Wahrheit in Euro bezahlt habt.<br><br>${l.map(x=>esc(x.title)+' · '+fmtMoney(x.amountMinor,cur)).join('<br>')}`,'Ja, waren Euro'))return;for(const x of l)upsert('expenses',{...x,currency:base(),rate:null});commit();toast('✓ Auf Euro umgestellt');render()}
+function euroUpgrade(){let changed=0;for(const t of S.trips)if(!t.deleted&&t.baseCurrency!=='EUR'){upsert('trips',{...t,baseCurrency:'EUR',budgetMinor:null});changed++}const first=!PREFS.eurUpgrade;PREFS.eurUpgrade=1;savePrefs();if(changed)commit();if(first&&!MIGRATED){const n=S.expenses.filter(x=>!x.deleted&&x.currency!=='EUR'&&!(x.rate>0)).length;if(n)setTimeout(()=>ask('Abrechnung jetzt in Euro','Coastline rechnet ab sofort alles in Euro ab. '+plural(n,'Ausgabe ist','Ausgaben sind')+' in einer anderen Währung (z. B. AUD) erfasst und braucht noch einen Wechselkurs. Unter Reisekasse kannst du ihn mit einem Klick für alle nachtragen.',[{label:'Zur Reisekasse',value:1},{label:'Später',value:0,cls:'ghost'}]).then(v=>v&&go('money')),600)}}
 async function storageInfo(){const out={};try{if(navigator.storage?.estimate){const e=await navigator.storage.estimate();out.used=e.usage;out.quota=e.quota}if(navigator.storage?.persisted)out.persisted=await navigator.storage.persisted()}catch{}return out}
 async function askPersist(){try{if(navigator.storage?.persist&&!(await navigator.storage.persisted()))await navigator.storage.persist()}catch{}}
+
+function renderViewer(){const t=trip();document.title='Coastline · Reiseplan';
+  $('#side').innerHTML=`<div class="brand"><i>🌊</i><div>coastline<small>REISEPLAN</small></div></div><button class="nav-btn ${ROUTE.p==='plan'?'on':''}" onclick="go('plan')"><span class="ic">▦</span>Reiseplan</button><button class="nav-btn ${ROUTE.p==='cloud'?'on':''}" onclick="go('cloud')"><span class="ic">☁</span>Konto</button><div class="side-foot">👀 Nur ansehen · Version ${APP_VERSION}</div>`;
+  $('#tabbar').innerHTML=`<button class="${ROUTE.p==='plan'?'on':''}" onclick="go('plan')"><span class="ic">▦</span>Reiseplan</button><button class="${ROUTE.p==='cloud'?'on':''}" onclick="go('cloud')"><span class="ic">☁</span>Konto</button>`;
+  $('#top').innerHTML=`<div class="ttl">${t?`<button class="tripbtn eyebrow" onclick="tripSwitcher()">${esc(t.name)} ▾</button>`:'<div class="eyebrow">Coastline</div>'}<h1>${ROUTE.p==='cloud'?'Konto':'Reiseplan'}</h1></div><button class="syncpill" id="syncpill" onclick="loadViewerPlan(true)">${syncPillHTML()}</button>`;
+  let html;try{html=ROUTE.p==='cloud'?viewCloud():viewViewer()}catch(e){html=`<div class="notice err">${esc(e.message)}</div>`}
+  $('#view').innerHTML=html;afterRender.splice(0).forEach(f=>{try{f()}catch(e){}})}
 
 /* ===== Eingabe-Wizard: Schritt für Schritt, fehlertolerant ===== */
 let WZ=null;
@@ -1101,7 +1111,7 @@ function setType(type,fixed){
   if(type==='expense')Object.assign(WZ.ex,{title:c.title||'',date:c.date||todayISO(),linkedId:c.linkedId||'',category:c.category||'Sonstiges'});
   WZ.steps=(fixed?[]:['type']).concat(WZ_TYPES[type].steps);WZ.step=fixed?0:1;
 }
-function defaultEx(on){const P=people();const lastCur=all('expenses').sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''))[0]?.currency||base(),lr=lastCur!==base()?lastRate(lastCur):null;return {on,title:'',amount:'',currency:lastCur,rate:lr?String(lr).replace('.',','):'',rateSuggested:!!lr,rateNote:'',date:'',category:'',method:'',note:'',linkedId:'',payMode:'single',payer:P.includes(me())?me():P[0],pay:{},splitMode:'equal',only:P.includes(me())?me():P[0],amt:{},pct:{}}}
+function defaultEx(on){const P=people();return {on,title:'',amount:'',currency:base(),rate:'',rateSuggested:false,rateNote:'',date:'',category:'',method:'',note:'',linkedId:'',payMode:'single',payer:P.includes(me())?me():P[0],pay:{},splitMode:'equal',only:P.includes(me())?me():P[0],amt:{},pct:{}}}
 function exToUI(x){const pays=(x.payments||[]).filter(p=>p.amountMinor>0),c=x.currency;
   return {on:true,title:x.title,amount:minorToInput(x.amountMinor,c),currency:c,rate:x.rate?String(x.rate).replace('.',','):'',rateNote:x.rateNote||'',date:x.date,category:x.category||'Sonstiges',method:x.method||'',note:x.note||'',linkedId:x.linkedId||'',
    payMode:pays.length>1?'multi':'single',payer:pays[0]?.person||me(),pay:Object.fromEntries((x.payments||[]).map(p=>[p.person,minorToInput(p.amountMinor,c)])),splitMode:x.splitMode||'equal',only:x.splitOnly||me(),amt:Object.fromEntries((x.splits||[]).map(p=>[p.person,minorToInput(p.amountMinor,c)])),pct:Object.fromEntries(Object.entries(x.splitPct||{}).map(([k,v])=>[k,String(v/100).replace('.',',')]))}}
@@ -1117,7 +1127,8 @@ function buildEx(ex,fallbackTitle,linkedId,existing){
   else if(ex.splitMode==='only')splits=P.map(p=>({person:p,amountMinor:p===ex.only?A:0}));
   else if(ex.splitMode==='amounts')splits=P.map(p=>{const v=String(ex.amt[p]||'').trim(),m=v?parseMinor(v,c):0;if(isNaN(m))errs.push({field:'splits',msg:`Anteil bei ${p} ist keine Zahl.`});return {person:p,amountMinor:isNaN(m)?0:m}});
   else {splitPct={};for(const p of P){const v=String(ex.pct[p]||'').trim(),b=v?parsePercentBp(v):0;if(isNaN(b))errs.push({field:'splits',msg:`Prozent bei ${p}: bitte z. B. 30 oder 33,33.`});splitPct[p]=isNaN(b)?0:b}splits=splitPercent(A,P,splitPct)}
-  let rate=null;if(c!==base()&&String(ex.rate).trim()){rate=Number(String(ex.rate).trim().replace(',','.'));if(!(rate>0)){errs.push({field:'rate',msg:'Kurs bitte als Zahl größer 0, z. B. 1,65.'});rate=null}}
+  let rate=null;if(c!==base()&&!String(ex.rate).trim())errs.push({field:'rate',msg:`Bitte den Kurs eintragen (1 ${c} = ? ${base()}), z. B. 0,61 – abgerechnet wird in Euro. Steht auf der Kreditkartenabrechnung.`});
+  if(c!==base()&&String(ex.rate).trim()){rate=Number(String(ex.rate).trim().replace(',','.'));if(!(rate>0)){errs.push({field:'rate',msg:'Kurs bitte als Zahl größer 0, z. B. 1,65.'});rate=null}}
   const rec={...(existing||{}),id:existing?.id||uid(),tripId:trip().id,title:String(ex.title||'').trim()||fallbackTitle||'',amountMinor:isNaN(amt)?0:amt,currency:c,rate,rateNote:String(ex.rateNote||'').trim(),date:ex.date||todayISO(),category:ex.category||'Sonstiges',method:ex.method||'',note:String(ex.note||'').trim(),linkedId:linkedId??ex.linkedId??'',payMode:ex.payMode,payments,splitMode:ex.splitMode,splitOnly:ex.splitMode==='only'?ex.only:'',splits,splitPct,needsReview:false};
   if(!errs.length)errs.push(...validateExpense({...rec,baseCurrency:base()},P));
   return {rec,errs};
@@ -1224,7 +1235,7 @@ const STEPS={
 };
 function wzEntryTitle(){const d=WZ.d;return d.title||(WZ.type==='transport'?`${d.category||'Transport'} ${d.place||''}${d.endPlace?' → '+d.endPlace:''}`.trim():'diesem Eintrag')}
 function amountFields(full){const ex=WZ.ex,P=people();return `<div class="fgrid">${fld('Betrag','amount',{x:true,req:true,inputmode:'decimal',ph:'z. B. 120,00'})}${selF('Währung','currency',CURRENCIES,{x:true})}
-  ${ex.currency!==base()?`<div class="field full ${WZ.errs.rate?'bad':''}"><label for="f_rate">Kurs: 1 ${esc(ex.currency)} = ? ${esc(base())} <span class="opt">optional</span>${ib('rate')}</label><input id="f_rate" inputmode="decimal" data-x="rate" value="${attr(ex.rate)}" oninput="wzIn(this)" placeholder="z. B. 0,61"><div class="hint">${ex.rateSuggested?'<b style="color:var(--sea)">Dein zuletzt eingegebener Kurs – bitte kurz prüfen.</b> ':''}Manuell, z. B. aus der Kreditkartenabrechnung. Wird bei dieser Ausgabe fest gespeichert.</div>${fErr('rate')}</div>${ex.rate?fld('Quelle / Datum des Kurses','rateNote',{x:true,opt:true,full:true,ph:'z. B. Kreditkarte, 10.12.'}):''}`:''}</div>
+  ${ex.currency!==base()?`<div class="field full ${WZ.errs.rate?'bad':''}"><label for="f_rate">Kurs: 1 ${esc(ex.currency)} = ? ${esc(base())} <span class="req">*</span>${ib('rate')}</label><input id="f_rate" inputmode="decimal" data-x="rate" value="${attr(ex.rate)}" oninput="wzIn(this)" placeholder="z. B. 0,61"><div class="hint">${ex.rateSuggested?'<b style="color:var(--sea)">Dein zuletzt eingegebener Kurs – bitte kurz prüfen.</b> ':''}Manuell, z. B. aus der Kreditkartenabrechnung. Wird bei dieser Ausgabe fest gespeichert.</div>${fErr('rate')}</div>${ex.rate?fld('Quelle / Datum des Kurses','rateNote',{x:true,opt:true,full:true,ph:'z. B. Kreditkarte, 10.12.'}):''}`:''}</div>
   <div class="hint">${ex.currency!==base()?'':'Abgerechnet wird in '+esc(base())+'. In Australien bezahlt? Währung auf AUD stellen und den Kurs eintragen.'}</div>`}
 function payFields(){const ex=WZ.ex,P=people();return `${seg('Wer hat bezahlt?','ex.payMode',[['single','Eine Person'],['multi','Mehrere zusammen']],ex.payMode,'payer')}
   ${ex.payMode==='single'?seg('Bezahlt von','ex.payer',P,ex.payer):`<div class="splitbox ${WZ.errs.payments?'bad':''}">${P.map(p=>`<div class="prow"><span class="row" style="gap:8px">${avatar(p)} ${esc(p)} hat bezahlt</span><input inputmode="decimal" data-x="pay.${attr(p)}" value="${attr(ex.pay[p]||'')}" oninput="wzIn(this)" placeholder="0,00" aria-label="Betrag ${attr(p)}"></div>`).join('')}<div id="paySum" class="sumline"></div></div>`}${fErr('payments')}`}
@@ -1391,7 +1402,7 @@ async function startLogin(){
 }
 async function finishLogin(){
   const q=new URLSearchParams(location.search);if(!q.has('code')&&!q.has('error'))return false;
-  const tx=readJSON(TX_KEY,null);localStorage.removeItem(TX_KEY);history.replaceState(null,'',location.pathname+'#/cloud');
+  const tx=readJSON(TX_KEY,null);localStorage.removeItem(TX_KEY);history.replaceState(null,'',location.pathname+(CLOUD.mode==='viewer'?'#/plan':'#/cloud'));
   try{
     if(q.has('error'))throw Error(q.get('error_description')||q.get('error'));
     if(!tx||tx.state!==q.get('state')||tx.redirect!==redirectURL()||Date.now()-tx.time>15*60000)throw Error('Die Anmeldung passt nicht zu diesem Fenster oder ist abgelaufen. Bitte erneut anmelden.');
@@ -1399,7 +1410,7 @@ async function finishLogin(){
     const tk=await r.json();if(!r.ok||!tk.access_token)throw Error(tk.error_description||'Kein Zugriffstoken erhalten.');
     AUTH={access:tk.access_token,exp:Date.now()+(+tk.expires_in||3600)*1000,refresh:tk.refresh_token||''};saveAuth();
     try{const m=await (await graph('/me?$select=displayName,mail,userPrincipalName')).json();AUTH.account={name:m.displayName||'',mail:m.mail||m.userPrincipalName||''};saveAuth()}catch{}
-    toast('✓ Mit Microsoft angemeldet');setSync(cloudConfigured()?'pending':'off');
+    toast('✓ Mit Microsoft angemeldet');if(CLOUD.mode==='viewer'){await loadViewerPlan();return true}setSync(cloudConfigured()?'pending':'off');
     if(CLOUD.join)await connectJoin();else if(!cloudConfigured()&&CLOUD.shareLink)await connectShareLink(CLOUD.shareLink).catch(()=>{});
     if(cloudConfigured())await syncNow(true);
   }catch(e){setSync(cloudConfigured()?'login':'off');ask('Anmeldung fehlgeschlagen',esc(e.message)+'<br><br>Prüfe in der App-Registrierung: Redirect-URI exakt <code>'+esc(redirectURL())+'</code> als „Single-Page-Anwendung“.',[{label:'OK',value:1}])}
@@ -1420,7 +1431,7 @@ async function graph(path,init={},retry=true){
   return r;
 }
 function friendlyGraphError(st,m){if(st===403)return 'Keine Berechtigung (403). Wurde der Reiseordner mit „Kann bearbeiten“ geteilt und die Einladung angenommen?';if(st===404)return 'Nicht gefunden (404). Wurde der Ordner gelöscht oder umbenannt?';if(st===507)return 'OneDrive-Speicher ist voll.';if(st===429||st===503)return 'OneDrive ist gerade überlastet – bitte gleich nochmal versuchen.';return `OneDrive meldet ${st}: ${m}`}
-function logout(){AUTH={};saveAuth();setSync(cloudConfigured()?'login':'off');toast('Abgemeldet');render()}
+function logout(){if(READONLY)return leaveViewer();AUTH={};saveAuth();setSync(cloudConfigured()?'login':'off');toast('Abgemeldet');render()}
 async function disconnectFolder(){if(!await confirmDlg('Gemeinsamen Ordner trennen?','Deine Daten bleiben auf diesem Gerät erhalten. Änderungen werden aber nicht mehr mit OneDrive abgeglichen.','Trennen','danger'))return;CLOUD.folder=null;CLOUD.etag='';CLOUD.docFolderId='';CLOUD.lastSync='';saveCloud();localStorage.removeItem(BASE_KEY);setSync('off');render()}
 
 /* ---------- Ordner, Einladung, Beitritt ---------- */
@@ -1440,22 +1451,10 @@ async function inviteLuis(){
     toast('✓ Einladung an '+email+' verschickt');render();
   }catch(e){ask('Einladung fehlgeschlagen',esc(e.message)+'<br><br>Alternative: Ordner „Coastline Reise“ in OneDrive öffnen → Teilen → Luis’ E-Mail eintragen → „Kann bearbeiten“.',[{label:'OK',value:1}])}
 }
-function joinLink(){return redirectURL()+'#join='+strB64(JSON.stringify({v:1,c:CLOUD.client,t:CLOUD.tenant||'consumers',d:CLOUD.folder.driveId,i:CLOUD.folder.id,n:CLOUD.folder.name}))}
-async function shareJoinLink(how){const url=joinLink(),text='Servus Luis! Hier ist unsere Coastline-Reise. Erst die OneDrive-Einladung annehmen, dann diesen Link öffnen und mit deinem Microsoft-Konto anmelden:';
-  if(how==='share'&&navigator.share){try{await navigator.share({title:'Coastline Reise',text,url});return}catch{}}
-  if(how==='wa')return window.open('https://wa.me/?text='+encodeURIComponent(text+' '+url),'_blank');
-  if(how==='mail')return location.href='mailto:?subject='+encodeURIComponent('Unsere Coastline-Reise')+'&body='+encodeURIComponent(text+'\n\n'+url);
-  copyText(url)}
-function handleJoinHash(){if(!location.hash.startsWith('#join='))return false;
-  try{const j=JSON.parse(b64str(location.hash.slice(6)));if(!/^[0-9a-f-]{36}$/i.test(j.c)||typeof j.d!=='string'||typeof j.i!=='string'||!/^[A-Za-z0-9!._-]{1,200}$/.test(j.d+j.i))throw Error('Link unvollständig');
-    CLOUD.client=j.c;CLOUD.tenant=['consumers','common','organizations'].includes(j.t)?j.t:'consumers';CLOUD.join={d:j.d,i:j.i,n:String(j.n||ROOT_FOLDER).slice(0,80)};CLOUD.role='member';saveCloud();JOIN_WELCOME=true}
-  catch(e){JOIN_WELCOME=false;setTimeout(()=>ask('Einladungslink defekt','Der Link konnte nicht gelesen werden. Bitte Felix um einen neuen Link bitten. ('+esc(e.message)+')',[{label:'OK',value:1}]),300)}
-  history.replaceState(null,'',location.pathname+'#/cloud');return true}
-let JOIN_WELCOME=false;
 async function connectJoin(){const j=CLOUD.join;if(!j)return;
   try{let item;try{item=await (await graph(`/drives/${encodeURIComponent(j.d)}/items/${encodeURIComponent(j.i)}?$select=id,name,folder,webUrl`)).json()}
     catch(e){if(![403,404].includes(e.status))throw e;const list=await (await graph('/me/drive/sharedWithMe')).json().catch(()=>({value:[]}));const hit=(list.value||[]).find(x=>x.remoteItem?.id===j.i||(x.name===j.n&&x.remoteItem?.folder));if(!hit)throw Error('Kein Zugriff auf den Reiseordner. Hast du die Einladungs-E-Mail von OneDrive geöffnet und angenommen? Danach hier erneut „Verbinden“ tippen.');item={id:hit.remoteItem.id,name:hit.name,webUrl:hit.webUrl};j.d=hit.remoteItem.parentReference?.driveId||j.d}
-    CLOUD.folder={driveId:j.d,id:item.id,name:item.name||j.n,webUrl:item.webUrl||''};CLOUD.role='member';delete CLOUD.join;CLOUD.etag='';CLOUD.docFolderId='';saveCloud();localStorage.removeItem(BASE_KEY);toast('✓ Mit der gemeinsamen Reise verbunden');
+    CLOUD.folder={driveId:j.d,id:item.id,name:item.name||j.n,webUrl:item.webUrl||''};CLOUD.role=CLOUD.role||'member';delete CLOUD.join;CLOUD.etag='';CLOUD.docFolderId='';saveCloud();localStorage.removeItem(BASE_KEY);toast('✓ Mit der gemeinsamen Reise verbunden');
   }catch(e){setSync('error',e.message);ask('Beitritt noch nicht möglich',esc(e.message),[{label:'OK',value:1}])}
 }
 async function connectShareLink(link){link=(link||$('#cShare')?.value||'').trim();
@@ -1497,6 +1496,8 @@ async function syncNow(manual){
       catch(e){if((e.status===412||e.status===409)&&attempt<2)continue;throw e}
     }
     CLOUD.lastSync=nowISO();saveCloud();setSync('ok');
+    if(changed)pickBestTrip();
+    publishViewerPlan().catch(e=>console.warn('Zuschauer-Plan',e));
     if(changed&&!$('#sheet'))render();else if(changed)toast('↻ Neue Änderungen aus OneDrive geladen');
   }catch(e){console.error(e);if(e.needLogin)setSync('login','Die Microsoft-Anmeldung ist abgelaufen. Unter „OneDrive & Teilen“ neu anmelden – deine Änderungen bleiben gespeichert.');else if(e instanceof TypeError)setSync('offline','Verbindung unterbrochen. Wird automatisch erneut versucht.');else setSync('error',e.message);
     if(manual&&!e.needLogin)toast('Synchronisierung fehlgeschlagen: '+e.message)}
@@ -1548,50 +1549,130 @@ async function cloudFetchDoc(x){const meta=await (await graph(`/drives/${encodeU
 async function backupToCloud(){if(!cloudReady())return go('cloud');try{toast('Backup wird erstellt …');const {blob,name}=await buildZip();const fid=await ensureSubfolder(BACKUP_FOLDER,'backupFolderId');await uploadBlob(fid,name.replace('.zip','_'+Date.now().toString(36)+'.zip'),blob);toast('✓ Backup in OneDrive › '+ROOT_FOLDER+' › Backups abgelegt')}catch(e){ask('Backup-Upload fehlgeschlagen',esc(e.message),[{label:'OK',value:1}])}}
 
 /* ---------- Ansicht: OneDrive & Teilen ---------- */
-function viewCloud(){
-  const hosted=webHosted(),hasClient=/^[0-9a-f-]{36}$/i.test(CLOUD.client||''),li=loggedIn(),conf=cloudConfigured(),owner=CLOUD.role!=='member';
-  const step=(done,now,title,body)=>`<li class="${done?'done':now?'now':''}"><b>${title}</b><div class="small muted">${body}</div></li>`;
-  const felixSteps=`<ol class="stepper">
-   ${step(hosted,!hosted,'Coastline online stellen',hosted?`✓ Läuft unter <code>${esc(redirectURL())}</code>`:'Lade diese Datei als <code>index.html</code> in ein GitHub-Repository und aktiviere GitHub Pages (Anleitung unter Info → „Einrichtung für Felix“). Öffne dann die https-Adresse.')}
-   ${step(hasClient,hosted&&!hasClient,'Microsoft-App registrieren (einmalig, 5 Minuten)',`<details class="acc" style="margin-top:6px"><summary>So geht’s – Schritt für Schritt</summary><div class="acc-b"><ol class="small" style="padding-left:18px;margin:0">
-     <li>Öffne <a href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank" rel="noopener">Microsoft Entra → App-Registrierungen</a> und melde dich mit deinem Microsoft-Konto an.</li>
-     <li><b>Neue Registrierung</b>. Name: <code>Coastline</code>.</li>
-     <li>Unterstützte Kontotypen: <b>„Nur persönliche Microsoft-Konten“</b> (oder „Konten in einem beliebigen Organisationsverzeichnis und persönliche Microsoft-Konten“).</li>
-     <li>Umleitungs-URI: Plattform <b>„Single-Page-Anwendung (SPA)“</b>, Adresse genau: <code>${esc(redirectURL())}</code> <button class="linkbtn" onclick="copyText('${attr(redirectURL())}')">kopieren</button></li>
-     <li><b>Registrieren</b> klicken. Auf der Übersichtsseite die <b>Anwendungs-ID (Client-ID)</b> kopieren und unten einfügen.</li>
-     <li>Kein Geheimnis/Client-Secret anlegen – wird nicht gebraucht.</li></ol></div></details>
-     <div class="field"><label for="cClient">Anwendungs-ID (Client-ID)</label><input id="cClient" value="${attr(CLOUD.client||'')}" placeholder="1a2b3c4d-…" autocomplete="off" spellcheck="false" onchange="CLOUD.client=this.value.trim();saveCloud()"></div>
-     <details class="acc"><summary>Kontotyp <span class="sumhint">${esc(CLOUD.tenant||'consumers')}</span></summary><div class="acc-b"><select id="cTenant" class="sel" onchange="CLOUD.tenant=this.value;saveCloud()">${[['consumers','Privates Microsoft-Konto (Outlook, Hotmail, GMX-Konto)'],['common','Privat oder Arbeit/Schule']].map(([v,l])=>`<option value="${v}" ${(CLOUD.tenant||'consumers')===v?'selected':''}>${l}</option>`).join('')}</select></div></details>`)}
-   ${step(li,hosted&&hasClient&&!li,'Mit Microsoft anmelden',li?`✓ Angemeldet als <b>${esc(AUTH.account?.name||'')}</b> ${esc(AUTH.account?.mail||'')} · <button class="linkbtn" onclick="logout()">abmelden</button>`:`<button class="btn sm mt" ${hosted?'':'disabled'} onclick="startLogin()">Mit Microsoft anmelden</button><div class="hint">Die Anmeldung öffnet sich im selben Fenster (kein Pop-up) und kommt danach automatisch hierher zurück.</div>`)}
-   ${step(conf,li&&!conf,'Reiseordner in deinem OneDrive anlegen',conf?`✓ Ordner <b>${esc(CLOUD.folder.name)}</b>${CLOUD.folder.webUrl?` · <a href="${attr(CLOUD.folder.webUrl)}" target="_blank" rel="noopener">in OneDrive öffnen ↗</a>`:''}`:`<button class="btn sm mt" ${li?'':'disabled'} onclick="createTripFolder()">Ordner „${ROOT_FOLDER}“ anlegen</button><div class="hint">Darin liegen die Reisedaten und ein Unterordner „Dokumente“ mit allen Tickets.</div>`)}
-   ${step(conf&&(CLOUD.invited||[]).length,conf,'Luis einladen',conf?`<div class="field"><label for="invEmail">E-Mail-Adresse von Luis (sein Microsoft-Konto)</label><div class="row" style="flex-wrap:nowrap"><input id="invEmail" type="email" placeholder="luis@gmx.de" value="${attr((CLOUD.invited||[])[0]||'')}" style="flex:1"><button class="btn sm" onclick="inviteLuis()">Einladen</button></div><div class="hint">OneDrive schickt Luis eine E-Mail mit „Kann bearbeiten“-Freigabe. ${(CLOUD.invited||[]).length?'✓ Eingeladen: '+esc(CLOUD.invited.join(', ')):''}</div></div>
-     <b class="small">Danach: Coastline-Link an Luis schicken</b><div class="row mt" style="gap:6px">${navigator.share?'<button class="btn soft sm" onclick="shareJoinLink(\'share\')">📤 Teilen</button>':''}<button class="btn soft sm" onclick="shareJoinLink('wa')">WhatsApp</button><button class="btn soft sm" onclick="shareJoinLink('mail')">E-Mail</button><button class="btn ghost sm" onclick="shareJoinLink('copy')">Link kopieren</button></div><div class="hint">Der Link enthält keine Passwörter – nur, welcher Ordner gemeint ist. Ohne Luis’ eigene Anmeldung und deine Freigabe kann niemand darauf zugreifen.</div>`:'Erst nach Schritt 4 möglich.')}
-  </ol>`;
-  const luisSteps=`<ol class="stepper">
-   ${step(li,false,'Microsoft-Konto haben',`Hast du keins? Unter <a href="https://signup.live.com/" target="_blank" rel="noopener">signup.live.com</a> mit deiner GMX-Adresse kostenlos anlegen („Vorhandene E-Mail-Adresse verwenden“).`)}
-   ${step(conf||li,false,'Einladung von Felix annehmen','In deinem GMX-Postfach die E-Mail von OneDrive („Felix hat einen Ordner mit Ihnen geteilt“) öffnen und auf <b>Öffnen</b> tippen. Mit deinem Microsoft-Konto anmelden.')}
-   ${step(!!(CLOUD.join||conf),!(CLOUD.join||conf),'Coastline-Link von Felix öffnen',CLOUD.join||conf?'✓ Link erkannt.':'Felix schickt dir einen Link per WhatsApp oder E-Mail. Einfach antippen – fertig. <details class="acc" style="margin-top:6px"><summary>Kein Link? Freigabelink einfügen</summary><div class="acc-b"><div class="field"><label for="cShare">OneDrive-Freigabelink zum Ordner</label><input id="cShare" type="url" placeholder="https://1drv.ms/f/…" value="'+attr(CLOUD.shareLink||'')+'"></div><button class="btn sm" onclick="connectShareLink()">Verbinden</button><div class="hint">Dafür musst du zuerst angemeldet sein (Schritt 4). Für die Anmeldung braucht es die Anwendungs-ID von Felix – sie steckt im Coastline-Link.</div></div></details>')}
-   ${step(li,(CLOUD.join||conf)&&!li,'Mit deinem eigenen Microsoft-Konto anmelden',li?`✓ Angemeldet als <b>${esc(AUTH.account?.name||'')}</b> · <button class="linkbtn" onclick="logout()">abmelden</button>`:`<button class="btn sm mt" ${hosted&&CLOUD.client?'':'disabled'} onclick="startLogin()">Mit Microsoft anmelden</button><div class="hint">Nie mit Felix’ Passwort anmelden!</div>`)}
-   ${step(conf,li&&!conf,'Fertig – gemeinsame Reise laden',conf?'✓ Verbunden. Coastline gleicht automatisch ab.':`<button class="btn sm mt" ${li&&CLOUD.join?'':'disabled'} onclick="connectJoin().then(()=>syncNow(true)).then(render)">Verbinden</button>`)}
-  </ol>`;
-  return `${JOIN_WELCOME?`<div class="hero mb"><div class="eyebrow">Einladung erkannt</div><h2>Servus Luis! 👋</h2><p>Felix hat dich zur gemeinsamen Reise eingeladen. Folge den Schritten unten – in 2 Minuten bist du drin.</p></div>`:''}
-  <div class="card"><div class="spread" style="flex-wrap:wrap"><div id="syncBox">${syncBoxHTML()}</div><div class="row" style="gap:8px">${conf?`<button class="btn" onclick="syncNow(true)">↻ Jetzt synchronisieren</button>`:''}${PENDING?'<button class="btn coral" onclick="openConflicts()">Konflikt lösen</button>':''}</div></div>
-   <p class="small muted" style="margin-bottom:0">${conf?`Gemeinsamer Ordner: <b>${esc(CLOUD.folder.name)}</b> (${owner?'dein OneDrive':'OneDrive von Felix'}) · Daten-Datei <code>${DATA_FILE}</code> · Tickets im Unterordner <code>${DOC_FOLDER}</code>. ${ib('sync')}`:'Noch nicht verbunden: Alles wird nur auf diesem Gerät gespeichert. Coastline funktioniert trotzdem vollständig – Teilen mit Luis braucht OneDrive.'}</p></div>
-  <details class="acc" ${(!conf&&!JOIN_WELCOME&&CLOUD.role!=='member')||(conf&&owner)?'open':''}><summary>🧭 Einrichtung für Felix <span class="sumhint">einmalig</span></summary><div class="acc-b">${felixSteps}</div></details>
-  <details class="acc" ${JOIN_WELCOME||(CLOUD.role==='member'&&!conf)?'open':''}><summary>🤝 Beitreten für Luis <span class="sumhint">in 5 Schritten</span></summary><div class="acc-b">${luisSteps}</div></details>
-  <details class="acc"><summary>🛟 Probleme & Lösungen</summary><div class="acc-b small">
-   <p><b>„Redirect URI mismatch“ / AADSTS50011:</b> Die Adresse in der App-Registrierung muss exakt <code>${esc(redirectURL())}</code> lauten und als „Single-Page-Anwendung“ eingetragen sein.</p>
-   <p><b>Luis sieht „Keine Berechtigung“:</b> Einladung in der GMX-Mail angenommen? Mit demselben Konto in Coastline angemeldet, an das Felix die Einladung geschickt hat?</p>
-   <p><b>„Anmeldung nötig“ erscheint:</b> Microsoft verlangt aus Sicherheitsgründen regelmäßig eine neue Anmeldung (bei privaten Konten meist nach 24 Stunden). Einfach neu anmelden – deine Änderungen bleiben gespeichert.</p>
-   <p><b>iPhone-Homescreen:</b> Melde dich in der Homescreen-App selbst an. Landet die Anmeldung stattdessen in Safari, nutze Coastline in Safari (Safari und Homescreen-App haben getrennte Speicher).</p>
-   <p><b>Konflikt:</b> Habt ihr gleichzeitig dasselbe geändert, fragt Coastline nach. Nichts wird still überschrieben.</p>
-   ${conf?`<div class="row mt" style="gap:8px"><button class="btn danger sm" onclick="disconnectFolder()">Gemeinsamen Ordner trennen</button>${li?'<button class="btn ghost sm" onclick="logout()">Abmelden</button>':''}</div>`:''}</div></details>
-  <p class="tiny muted">Hinweis: Die OneDrive-Anbindung ist programmiert, konnte aber ohne eure echten Microsoft-Konten noch nicht praktisch getestet werden. Bitte beim ersten Einrichten einmal mit beiden Geräten prüfen (Ticket hochladen → auf dem anderen Gerät öffnen).</p>`;
-}
 setInterval(()=>{if(cloudReady()&&document.visibilityState==='visible'&&!syncRunning&&SYNC_STATE.state!=='conflict')syncNow()},5*60000);
 window.addEventListener('online',()=>{if(cloudConfigured())syncNow()});
 window.addEventListener('offline',()=>{if(cloudConfigured())setSync('offline','Keine Internetverbindung. Änderungen werden später übertragen.')});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&cloudReady()&&CLOUD.lastSync&&Date.now()-Date.parse(CLOUD.lastSync)>60000)syncNow()});
+
+/* ===== Geräte verbinden, Luis einladen, Zuschauer (nur Reiseplan) ===== */
+const VIEW_FOLDER='Reiseplan zum Ansehen',VIEW_FILE='reiseplan.json',VIEW_CACHE='coastline_viewplan_v1';
+let JOIN_WELCOME='',READONLY=CLOUD.mode==='viewer';
+/** Link, der ein Gerät mit dem Reiseordner verbindet. role: owner (Felix' weitere Geräte) | member (Luis) */
+function joinLink(role){return redirectURL()+'#join='+strB64(JSON.stringify({v:1,r:role,c:CLOUD.client,t:CLOUD.tenant||'consumers',d:CLOUD.folder.driveId,i:CLOUD.folder.id,n:CLOUD.folder.name}))}
+function viewLink(){return redirectURL()+'#view='+strB64(JSON.stringify({v:1,c:CLOUD.client,t:CLOUD.tenant||'consumers',d:CLOUD.folder.driveId,i:CLOUD.viewFolderId}))}
+async function shareLink(url,how,text){
+  if(how==='share'&&navigator.share){try{await navigator.share({title:'Coastline',text,url});return}catch{return}}
+  if(how==='wa')return window.open('https://wa.me/?text='+encodeURIComponent(text+'\n'+url),'_blank');
+  if(how==='mail')return location.href='mailto:?subject='+encodeURIComponent('Coastline Reise')+'&body='+encodeURIComponent(text+'\n\n'+url);
+  copyText(url)}
+const TXT_LUIS='Servus Luis! Unsere Coastline-Reise: 1) OneDrive-Einladung in deiner Mail annehmen. 2) Diesen Link öffnen. 3) Mit DEINEM Microsoft-Konto anmelden.';
+const TXT_DEV='Coastline auf meinem weiteren Gerät öffnen und mit meinem Microsoft-Konto anmelden:';
+const TXT_VIEW='Hier kannst du unseren Australien-Reiseplan ansehen: 1) OneDrive-Einladung in deiner Mail annehmen. 2) Diesen Link öffnen. 3) Mit deinem Microsoft-Konto anmelden.';
+function shareButtons(fn){return `<div class="row" style="gap:6px">${navigator.share?`<button class="btn soft sm" onclick="${fn}('share')">📤 Teilen</button>`:''}<button class="btn soft sm" onclick="${fn}('wa')">WhatsApp</button><button class="btn soft sm" onclick="${fn}('mail')">E-Mail</button><button class="btn ghost sm" onclick="${fn}('copy')">Link kopieren</button></div>`}
+const shareDev=how=>shareLink(joinLink('owner'),how,TXT_DEV),shareLuis=how=>shareLink(joinLink('member'),how,TXT_LUIS),shareView=how=>shareLink(viewLink(),how,TXT_VIEW);
+function handleJoinHash(){
+  const h=location.hash;if(!h.startsWith('#join=')&&!h.startsWith('#view='))return false;const isView=h.startsWith('#view=');
+  try{const j=JSON.parse(b64str(h.slice(6)));if(!/^[0-9a-f-]{36}$/i.test(j.c)||!/^[A-Za-z0-9!._-]{1,200}$/.test(String(j.d)+String(j.i)))throw Error('Link unvollständig');
+    if(isView){
+      if(cloudConfigured()&&CLOUD.mode!=='viewer'){setTimeout(()=>ask('Zuschauer-Link','Das ist ein Link für Zuschauer (nur Reiseplan ansehen). Dieses Gerät ist bereits als Bearbeiter verbunden – der Link wird hier ignoriert. Schick ihn der Person, die zuschauen soll.',[{label:'OK',value:1}]),300)}
+      else{CLOUD={client:j.c,tenant:j.t||'consumers',mode:'viewer',view:{d:j.d,i:j.i}};saveCloud();READONLY=true;JOIN_WELCOME='view'}
+    }else{
+      if(CLOUD.mode==='viewer')CLOUD={};
+      CLOUD.client=j.c;CLOUD.tenant=['consumers','common'].includes(j.t)?j.t:'consumers';CLOUD.join={d:j.d,i:j.i,n:String(j.n||ROOT_FOLDER).slice(0,80)};CLOUD.role=j.r==='owner'?'owner':'member';
+      if(CLOUD.folder?.id===j.i){delete CLOUD.join}saveCloud();JOIN_WELCOME=CLOUD.role==='owner'?'device':'luis'}
+  }catch(e){setTimeout(()=>ask('Link defekt','Der Link konnte nicht gelesen werden. Bitte einen neuen Link schicken lassen. ('+esc(e.message)+')',[{label:'OK',value:1}]),300)}
+  history.replaceState(null,'',location.pathname+(isView?'#/plan':'#/cloud'));return true}
+/** Nach dem Laden fremder Daten: leere lokale Reise durch die Reise mit Inhalt ersetzen */
+function pickBestTrip(){const t=trip(),cnt=id=>S.entries.filter(e=>!e.deleted&&e.tripId===id).length+S.expenses.filter(e=>!e.deleted&&e.tripId===id).length;
+  const best=S.trips.filter(x=>!x.deleted).sort((a,b)=>cnt(b.id)-cnt(a.id))[0];if(best&&(!t||(cnt(t.id)===0&&cnt(best.id)>0))&&best.id!==t?.id){PREFS.activeTrip=best.id;savePrefs();toast('Reise „'+best.name+'“ geladen')}}
+/* ---------- QR-Code (Bibliothek wird nur bei Bedarf geladen) ---------- */
+function loadQRLib(){if(window.QRCode)return Promise.resolve();return new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';s.onload=res;s.onerror=()=>rej(Error('QR-Code konnte nicht geladen werden'));document.head.appendChild(s)})}
+async function showQR(url,title,text){sheet(title,`<p class="small" style="margin-top:0">${text}</p><div id="qrBox" style="display:grid;place-items:center;padding:16px;background:#fff;border:1px solid var(--line);border-radius:16px;min-height:260px">QR-Code wird erstellt …</div><p class="hint">Kein Scanner zur Hand? Link per WhatsApp oder E-Mail an dich selbst schicken.</p>`,`<button class="btn ghost" onclick="copyText(${jsq(url)})">Link kopieren</button><span class="grow"></span><button class="btn" onclick="closeSheet(true)">Fertig</button>`);
+  try{await loadQRLib();const b=$('#qrBox');if(!b)return;b.innerHTML='';new QRCode(b,{text:url,width:240,height:240,correctLevel:QRCode.CorrectLevel.L})}catch(e){const b=$('#qrBox');if(b)b.innerHTML=`<span class="small muted">${esc(e.message)} – bitte den Link verschicken.</span>`}}
+/* ---------- Zuschauer ---------- */
+const tripViewers=()=>trip()?.viewers||[];
+function planOnly(){const keep=S.trips.filter(t=>!t.deleted);const ids=new Set(keep.map(t=>t.id));
+  return {app:'Coastline-Reiseplan',savedAt:nowISO(),trips:keep.map(t=>({id:t.id,name:t.name,start:t.start,end:t.end,days:t.days||{},people:t.people,baseCurrency:'EUR'})),stages:S.stages.filter(x=>!x.deleted&&ids.has(x.tripId)).map(({id,tripId,title,place,start,end})=>({id,tripId,title,place,start,end})),
+   entries:S.entries.filter(x=>!x.deleted&&ids.has(x.tripId)).map(({id,tripId,kind,title,date,endDate,time,endTime,place,endPlace,category,status})=>({id,tripId,kind,title,date,endDate,time,endTime,place,endPlace,category,status}))}}
+async function publishViewerPlan(){if(!cloudReady()||!S.trips.some(t=>!t.deleted&&(t.viewers||[]).length))return;const fid=await ensureSubfolder(VIEW_FOLDER,'viewFolderId');
+  await graph(`/drives/${encodeURIComponent(CLOUD.folder.driveId)}/items/${encodeURIComponent(fid)}:/${VIEW_FILE}:/content`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(planOnly())})}
+async function inviteViewer(){const email=($('#viewEmail')?.value||'').trim();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return ask('E-Mail prüfen','Bitte die E-Mail-Adresse eingeben, mit der die Person ein Microsoft-Konto hat.',[{label:'OK',value:1}]);
+  try{const fid=await ensureSubfolder(VIEW_FOLDER,'viewFolderId');const t={...trip()};t.viewers=[...new Set([...(t.viewers||[]),email])];upsert('trips',t);commit(true);await publishViewerPlan();
+    await graph(`/drives/${encodeURIComponent(CLOUD.folder.driveId)}/items/${encodeURIComponent(fid)}/invite`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recipients:[{email}],requireSignIn:true,sendInvitation:true,roles:['read'],message:'Du bist zum Coastline-Reiseplan eingeladen (nur ansehen). Bitte annehmen und danach den Coastline-Link öffnen.'})});
+    syncSchedule();toast('✓ '+email+' eingeladen – jetzt noch den Link schicken');render()}catch(e){ask('Einladung fehlgeschlagen',esc(e.message),[{label:'OK',value:1}])}}
+async function removeViewer(email){if(!await confirmDlg('Zuschauer entfernen?',`${esc(email)} verliert den Zugriff auf den Reiseplan.`,'Entfernen','danger'))return;const t={...trip()};t.viewers=(t.viewers||[]).filter(x=>x!==email);upsert('trips',t);commit();
+  try{const fid=await ensureSubfolder(VIEW_FOLDER,'viewFolderId');const ps=(await (await graph(`/drives/${encodeURIComponent(CLOUD.folder.driveId)}/items/${encodeURIComponent(fid)}/permissions`)).json()).value||[];let n=0;
+    for(const p of ps){const ids=[p.invitation?.email,p.grantedTo?.user?.email,...(p.grantedToIdentities||[]).map(g=>g.user?.email),p.grantedToV2?.user?.email].filter(Boolean).map(x=>x.toLowerCase());if(ids.includes(email.toLowerCase())&&!(p.roles||[]).includes('owner')){await graph(`/drives/${encodeURIComponent(CLOUD.folder.driveId)}/items/${encodeURIComponent(fid)}/permissions/${encodeURIComponent(p.id)}`,{method:'DELETE'});n++}}
+    toast(n?'✓ Zugriff entzogen':'Aus der Liste entfernt – bitte in OneDrive unter „'+VIEW_FOLDER+'“ → Zugriff verwalten prüfen')}catch(e){toast('Bitte Zugriff in OneDrive manuell entfernen: '+e.message)}render()}
+/* ---------- Zuschauer-Modus (Gerät des Zuschauers) ---------- */
+function loadViewerCache(){const v=readJSON(VIEW_CACHE,null);S=emptyState();if(v){S.trips=v.trips||[];S.stages=v.stages||[];S.entries=v.entries||[];S.viewSavedAt=v.savedAt}if(!S.trips.some(t=>t.id===PREFS.activeTrip))PREFS.activeTrip=S.trips[0]?.id||''}
+async function loadViewerPlan(manual){
+  try{setSync('busy','','Reiseplan wird geladen …');const v=CLOUD.view;const meta=await (await graph(`/drives/${encodeURIComponent(v.d)}/items/${encodeURIComponent(v.i)}:/${VIEW_FILE}`)).json();const r=await fetch(meta['@microsoft.graph.downloadUrl'],{credentials:'omit',cache:'no-store'});if(!r.ok)throw Error('Download fehlgeschlagen');
+    const j=await r.json();if(j.app!=='Coastline-Reiseplan'||!Array.isArray(j.entries))throw Error('Unbekanntes Format');localStorage.setItem(VIEW_CACHE,JSON.stringify(j));loadViewerCache();CLOUD.lastSync=nowISO();saveCloud();setSync('ok');if(manual)toast('✓ Reiseplan aktualisiert')}
+  catch(e){if(e.needLogin)setSync('login','Bitte mit Microsoft anmelden.');else setSync('error',e.status===403||e.status===404?'Kein Zugriff. Wurde die Einladung in der E-Mail angenommen? Mit dem richtigen Konto angemeldet?':e.message)}
+  render()}
+function viewViewer(){
+  if(!loggedIn())return `<div class="hero"><div class="eyebrow">Coastline · Reiseplan</div><h2>Willkommen! 👋</h2><p>Felix und Luis teilen ihren Reiseplan mit dir – nur zum Ansehen.</p></div>
+   <div class="card mt"><ol class="stepper"><li><b>Microsoft-Konto</b><div class="small muted">Du brauchst ein kostenloses Microsoft-Konto mit der E-Mail-Adresse, an die die Einladung ging. Noch keins? <a href="https://signup.live.com/" target="_blank" rel="noopener">Hier anlegen</a> („vorhandene E-Mail-Adresse verwenden“).</div></li><li><b>Einladung annehmen</b><div class="small muted">In deinem Postfach die OneDrive-Mail „… hat einen Ordner mit Ihnen geteilt“ öffnen und auf „Öffnen“ tippen.</div></li><li class="now"><b>Anmelden</b><div class="small muted"><button class="btn mt" onclick="startLogin()">Mit Microsoft anmelden</button></div></li></ol></div>`;
+  if(!S.trips.length)return `<div class="card"><h3>Reiseplan wird geladen …</h3><div id="syncBox" class="mt">${syncBoxHTML()}</div><button class="btn mt" onclick="loadViewerPlan(true)">Erneut versuchen</button></div>`;
+  return `<div class="notice info mb">👀 Nur ansehen · Stand ${S.viewSavedAt?new Date(S.viewSavedAt).toLocaleString('de-DE'):'–'} <button class="linkbtn" onclick="loadViewerPlan(true)">↻ aktualisieren</button></div>`+viewPlan();
+}
+function roDetail(id){const e=byId('entries',id);if(!e)return;sheet(entryTitle(e),`<div class="row" style="gap:6px">${statusChip(e.status)}<span class="chip">${esc(kindName(e.kind))}${e.category?' · '+esc(e.category):''}</span></div><dl class="kv mt"><dt>Datum</dt><dd>${esc(fDL(e.date))}${e.endDate?' → '+esc(fD(e.endDate)):''}</dd>${e.time?`<dt>Uhrzeit</dt><dd>${esc(e.time)}${e.endTime?' – '+esc(e.endTime):''}</dd>`:''}${e.place?`<dt>${e.kind==='transport'?'Von':'Ort'}</dt><dd>${esc(e.place)}</dd>`:''}${e.endPlace?`<dt>Nach</dt><dd>${esc(e.endPlace)}</dd>`:''}</dl>`)}
+function leaveViewer(){CLOUD={};saveCloud();AUTH={};saveAuth();localStorage.removeItem(VIEW_CACHE);location.hash='#/home';location.reload()}
+
+/* ---------- Ansicht: OneDrive & Teilen mit 4 Anleitungen ---------- */
+function viewCloud(){
+  if(READONLY)return `<div class="card"><h3>👀 Zuschauer-Modus</h3><p class="small muted">Dieses Gerät zeigt nur den geteilten Reiseplan an.${AUTH.account?` Angemeldet als ${esc(AUTH.account.name||AUTH.account.mail||'')}.`:''}</p><div class="row" style="gap:8px"><button class="btn" onclick="loadViewerPlan(true)">↻ Aktualisieren</button><button class="btn ghost" onclick="leaveViewer()">Zuschauer-Modus beenden</button></div></div>`;
+  const hosted=webHosted(),hasClient=/^[0-9a-f-]{36}$/i.test(CLOUD.client||''),li=loggedIn(),conf=cloudConfigured(),owner=CLOUD.role!=='member';
+  const st=(done,now,title,body)=>`<li class="${done?'done':now?'now':''}"><b>${title}</b><div class="small muted">${body}</div></li>`;
+  const loginBtn=`<button class="btn sm mt" ${hosted&&hasClient?'':'disabled'} onclick="startLogin()">Mit Microsoft anmelden</button>`;
+  const who=li?`✓ Angemeldet als <b>${esc(AUTH.account?.name||'')}</b> ${esc(AUTH.account?.mail||'')} · <button class="linkbtn" onclick="logout()">abmelden</button>`:'';
+  const welcome={device:['Neues Gerät erkannt 📱','Dieses Gerät wird mit deinem Reiseordner verbunden. Melde dich jetzt mit <b>demselben Microsoft-Konto wie am PC</b> an – danach erscheinen alle Einträge automatisch.'],luis:['Servus Luis! 👋','Felix hat dich eingeladen. Nimm zuerst die OneDrive-Einladung in deiner Mail an, dann hier mit deinem eigenen Microsoft-Konto anmelden.']}[JOIN_WELCOME];
+  // --- Anleitung 1
+  const g1=`<ol class="stepper">
+   ${st(hosted,!hosted,'Coastline online stellen (GitHub Pages)',hosted?`✓ Läuft unter <code>${esc(redirectURL())}</code>`:'Datei als <code>index.html</code> bei GitHub hochladen und Pages einschalten – Anleitung unter Info & Hilfe → „1 · Erstinstallation“. Dann diese https-Adresse öffnen.')}
+   ${st(hasClient,hosted&&!hasClient,'Microsoft-App registrieren (einmalig)',`<details class="acc" style="margin-top:6px"><summary>Schritt für Schritt</summary><div class="acc-b"><ol class="small" style="padding-left:18px;margin:0"><li><a href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank" rel="noopener">Microsoft Entra → App-Registrierungen</a> öffnen, mit deinem Microsoft-Konto anmelden.</li><li><b>Neue Registrierung</b>, Name <code>Coastline</code>.</li><li>Kontotyp: <b>„Nur persönliche Microsoft-Konten“</b>.</li><li>Umleitungs-URI: <b>„Single-Page-Anwendung (SPA)“</b> → <code>${esc(redirectURL())}</code> <button class="linkbtn" onclick="copyText('${attr(redirectURL())}')">kopieren</button></li><li><b>Registrieren</b> → <b>Anwendungs-ID (Client-ID)</b> kopieren und unten einfügen.</li></ol></div></details>
+     <div class="field"><label for="cClient">Anwendungs-ID (Client-ID)</label><input id="cClient" value="${attr(CLOUD.client||'')}" placeholder="1a2b3c4d-…" autocomplete="off" autocapitalize="off" spellcheck="false" onchange="CLOUD.client=this.value.trim();saveCloud();render()"></div>`)}
+   ${st(li,hosted&&hasClient&&!li,'Mit Microsoft anmelden',li?who:loginBtn)}
+   ${st(conf,li&&!conf,'Reiseordner anlegen',conf?`✓ Ordner <b>${esc(CLOUD.folder.name)}</b>${CLOUD.folder.webUrl?` · <a href="${attr(CLOUD.folder.webUrl)}" target="_blank" rel="noopener">in OneDrive öffnen ↗</a>`:''}`:`<button class="btn sm mt" ${li?'':'disabled'} onclick="createTripFolder()">Ordner „${ROOT_FOLDER}“ anlegen / verbinden</button><div class="hint">Gibt es den Ordner schon (z. B. von einem anderen Gerät), wird er einfach verbunden.</div>`)}
+   ${st(conf&&CLOUD.lastSync,conf&&!CLOUD.lastSync,'Fertig',conf?'Deine Einträge werden jetzt automatisch in OneDrive gesichert. Weiter mit „2 · Weiteres Gerät“ oder „3 · Luis einladen“.':'')}</ol>`;
+  // --- Anleitung 2
+  const g2=conf&&owner?`<p class="small" style="margin-top:0">So siehst du auf Handy, Tablet oder einem zweiten PC <b>dieselben Daten</b>:</p><ol class="stepper">
+    <li class="now"><b>Am verbundenen Gerät (hier) QR-Code zeigen</b><div class="small muted"><button class="btn sm mt" onclick="showQR(joinLink('owner'),'Weiteres Gerät verbinden','Mit der Kamera des Handys scannen und den Link öffnen.')">▣ QR-Code anzeigen</button><div class="mt">oder Link an dich selbst schicken:</div>${shareButtons('shareDev')}</div></li>
+    <li><b>Auf dem neuen Gerät den Link öffnen</b><div class="small muted">Am iPhone in Safari. Tipp: danach Teilen → „Zum Home-Bildschirm“.</div></li>
+    <li><b>Mit demselben Microsoft-Konto anmelden</b><div class="small muted">„Mit Microsoft anmelden“ antippen – dasselbe Konto wie hier${AUTH.account?.mail?` (<b>${esc(AUTH.account.mail)}</b>)`:''}.</div></li>
+    <li><b>Fertig</b><div class="small muted">Alle Einträge, Ausgaben und Tickets erscheinen. Ab jetzt gleichen sich die Geräte automatisch ab (nach jeder Änderung und alle 5 Minuten).</div></li></ol>`
+   :conf?'<p class="small muted">Weitere eigene Geräte verbindest du genauso über deinen Einladungslink von Felix.</p>':`<div class="notice warn">Zuerst auf deinem Hauptgerät „1 · Erstinstallation“ abschließen. Danach erscheint hier ein QR-Code für weitere Geräte.</div><p class="small">Bist du gerade <b>auf dem neuen Gerät</b>? Dann öffne am bereits verbundenen Gerät <b>Einstellungen → OneDrive & Teilen → 2 · Weiteres Gerät</b> und scanne den QR-Code.</p>`;
+  // --- Anleitung 3
+  const g3=conf&&owner?`<ol class="stepper">
+    <li class="${(CLOUD.invited||[]).length?'done':'now'}"><b>Luis per E-Mail einladen</b><div class="small muted"><div class="row mt" style="flex-wrap:nowrap"><input id="invEmail" class="sel" type="email" placeholder="luis@gmx.de" value="${attr((CLOUD.invited||[])[0]||'')}" style="flex:1;min-width:0"><button class="btn sm" onclick="inviteLuis()">Einladen</button></div>OneDrive schickt Luis eine Mail. Recht: <b>Kann bearbeiten</b> – Luis kann Einträge, Tickets und Ausgaben anlegen und ändern. ${(CLOUD.invited||[]).length?'✓ Eingeladen: '+esc(CLOUD.invited.join(', ')):''}</div></li>
+    <li class="${(CLOUD.invited||[]).length?'now':''}"><b>Luis den Coastline-Link schicken</b><div class="small muted mt">${shareButtons('shareLuis')}</div></li>
+    <li><b>Luis: Einladung annehmen, Link öffnen, mit eigenem Konto anmelden</b><div class="small muted">Er braucht ein Microsoft-Konto (geht mit GMX-Adresse: <a href="https://signup.live.com/" target="_blank" rel="noopener">signup.live.com</a>). Nie Passwörter teilen.</div></li></ol>`
+   :conf?'<div class="notice">✓ Du bist mit der gemeinsamen Reise verbunden und kannst alles bearbeiten.</div>':'<div class="notice warn">Erst nach der Erstinstallation möglich.</div>';
+  // --- Anleitung 4
+  const vs=tripViewers();
+  const g4=conf?`<p class="small" style="margin-top:0">Zuschauer (z. B. Familie) sehen <b>nur den Reiseplan</b>: Tage, Orte, Uhrzeiten, Status. <b>Keine</b> Kosten, Tickets, Buchungsnummern oder Notizen, und sie können nichts ändern.</p><ol class="stepper">
+    <li class="${vs.length?'done':'now'}"><b>Per E-Mail einladen</b><div class="small muted"><div class="row mt" style="flex-wrap:nowrap"><input id="viewEmail" class="sel" type="email" placeholder="mama@web.de" style="flex:1;min-width:0"><button class="btn sm" onclick="inviteViewer()">Einladen</button></div>Die Person braucht ein kostenloses Microsoft-Konto mit dieser Adresse.</div></li>
+    <li class="${vs.length?'now':''}"><b>Link schicken</b><div class="small muted mt">${CLOUD.viewFolderId?shareButtons('shareView'):'Erscheint nach der ersten Einladung.'}</div></li>
+    <li><b>Zuschauer: Einladung annehmen, Link öffnen, anmelden</b><div class="small muted">Der Plan aktualisiert sich bei jedem Abgleich von Felix oder Luis.</div></li></ol>
+    ${vs.length?`<div class="subhead">Zuschauer</div>${vs.map(v=>`<div class="listrow" style="cursor:default"><span>👀</span><div class="grow"><div class="t">${esc(v)}</div><div class="s">nur Reiseplan ansehen</div></div><button class="btn ghost sm" onclick="removeViewer(${jsq(v)})">Entfernen</button></div>`).join('')}`:''}`
+   :'<div class="notice warn">Erst nach der Erstinstallation möglich.</div>';
+  const open=JOIN_WELCOME==='device'?2:JOIN_WELCOME==='luis'?3:!conf?1:0;
+  const joinBox=CLOUD.join&&!conf?`<div class="card mt"><h3>🔗 Verbinden</h3><ol class="stepper mt">${st(li,!li,JOIN_WELCOME==='luis'?'Mit deinem eigenen Microsoft-Konto anmelden':'Mit demselben Microsoft-Konto wie am anderen Gerät anmelden',li?who:loginBtn+(hosted?'':'<div class="ferr">Bitte die https-Adresse von Coastline öffnen.</div>'))}${st(false,li,'Verbinden',`<button class="btn sm mt" ${li?'':'disabled'} onclick="connectJoin().then(()=>syncNow(true)).then(render)">Jetzt verbinden & Daten laden</button>`)}</ol></div>`:'';
+  const sec=(n,ic,t,sub,b)=>`<details class="acc" ${open===n?'open':''}><summary>${ic} ${t} <span class="sumhint">${sub}</span></summary><div class="acc-b">${b}</div></details>`;
+  return `${welcome?`<div class="hero mb"><div class="eyebrow">Einladung erkannt</div><h2>${welcome[0]}</h2><p>${welcome[1]}</p></div>`:''}${joinBox}
+  <div class="card ${joinBox?'mt':''}"><div class="spread" style="flex-wrap:wrap"><div id="syncBox">${syncBoxHTML()}</div><div class="row" style="gap:8px">${conf?`<button class="btn" onclick="syncNow(true)">↻ Jetzt synchronisieren</button>`:''}${PENDING?'<button class="btn coral" onclick="openConflicts()">Konflikt lösen</button>':''}</div></div>
+   <p class="small muted" style="margin-bottom:0">${conf?`Verbunden mit <b>${esc(CLOUD.folder.name)}</b> (${owner?'dein OneDrive':'OneDrive von Felix'}). ${li?who:'<b style="color:var(--yellow)">Bitte neu anmelden.</b> '+loginBtn} ${ib('sync')}`:'Noch nicht verbunden: Alles bleibt nur auf diesem Gerät. Für andere Geräte und Luis bitte einrichten.'}</p></div>
+  <div class="mt">${sec(1,'🛠','1 · Erstinstallation','Felix, einmalig',g1)}${sec(2,'📱','2 · Weiteres Gerät hinzufügen','Felix: Handy, Tablet, PC',g2)}${sec(3,'🤝','3 · Luis einladen','kann alles bearbeiten',g3)}${sec(4,'👀','4 · Zuschauer einladen','nur Reiseplan ansehen',g4)}
+  <details class="acc"><summary>🛟 Probleme & Lösungen</summary><div class="acc-b small">
+   <p><b>Handy zeigt andere/keine Daten:</b> Dieses Gerät ist noch nicht verbunden (Status oben „Nur auf diesem Gerät“). → Am PC unter „2 · Weiteres Gerät“ den QR-Code scannen. Hast du auf dem Handy schon eine eigene Reise angelegt, steht sie danach zusätzlich in der Reiseauswahl (oben auf den Reisenamen tippen).</p>
+   <p><b>AADSTS50011 / Redirect-Fehler:</b> In der App-Registrierung muss genau <code>${esc(redirectURL())}</code> als „Single-Page-Anwendung“ stehen. Immer dieselbe Adresse öffnen.</p>
+   <p><b>„Keine Berechtigung“ bei Luis oder Zuschauern:</b> Einladungs-Mail angenommen? Mit genau dem eingeladenen Konto angemeldet?</p>
+   <p><b>„Anmeldung nötig“:</b> Microsoft verlangt regelmäßig (meist nach 24 Std.) eine neue Anmeldung. Änderungen bleiben erhalten.</p>
+   <p><b>iPhone-Homescreen:</b> Safari und die Homescreen-App haben getrennte Speicher – in der Homescreen-App selbst einmal den Link öffnen bzw. anmelden.</p>
+   ${conf?`<div class="row mt" style="gap:8px"><button class="btn danger sm" onclick="disconnectFolder()">Dieses Gerät trennen</button>${li?'<button class="btn ghost sm" onclick="logout()">Abmelden</button>':''}</div>`:''}</div></details></div>`;
+}
+setInterval(()=>{if(READONLY&&loggedIn()&&document.visibilityState==='visible')loadViewerPlan()},5*60000);
 
 /* ===== ZIP (ohne externe Bibliothek) ===== */
 const CRC_T=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
@@ -1733,6 +1814,8 @@ function viewData(){
 
 /* ===== Info & Hilfe, Changelog, Luis-Anleitung ===== */
 const CHANGELOG=[
+ {v:'2.3.0',date:'2026-12-06',items:[['neu','„Weiteres Gerät hinzufügen“ mit QR-Code: Handy scannt, meldet sich mit demselben Konto an und sieht sofort alle Daten – ohne Client-ID abzutippen.'],['neu','Zuschauer einladen (per E-Mail, Link per WhatsApp): sehen nur den Reiseplan, keine Kosten, Tickets oder Notizen, und können nichts ändern.'],['verb','Vier getrennte Anleitungen: Erstinstallation, weiteres Gerät, Luis als Bearbeiter, Zuschauer. OneDrive & Teilen, Datenverwaltung und Info jetzt auch direkt in den Einstellungen.'],['beh','Nach dem Verbinden eines neuen Geräts wird automatisch die Reise mit den Einträgen angezeigt statt einer leeren lokalen Reise.']]},
+ {v:'2.2.1',date:'2026-12-06',items:[['beh','„Umrechnung fehlt“ erschien auch bei Euro-Beträgen, wenn eine Reise noch auf AUD stand. Die Abrechnungswährung ist jetzt fest Euro.'],['verb','Neue Ausgaben starten immer in Euro. Bei AUD/SGD ist der Kurs Pflicht (letzter Kurs wird vorgeschlagen). Alte Beträge ohne Kurs: „Kurs für alle eintragen“ oder „Beträge waren eigentlich Euro“.']]},
  {v:'2.2.0',date:'2026-12-06',items:[
   ['wich','Neues Datenmodell (Schema 2): Geld wird centgenau als ganze Zahl gespeichert. Daten aus Version 0.x werden beim ersten Start automatisch übernommen; die alten Daten bleiben unverändert im Browser liegen.'],
   ['neu','Schritt-für-Schritt-Assistent für Aktivität, Unterkunft, Transport, Ausgabe, Dokument, Aufgabe und Notiz – mit Fortschrittsbalken, Zurück/Weiter, Zusammenfassung und „Gespeichert“-Bestätigung mit Direktlinks.'],
@@ -1766,6 +1849,18 @@ const HELP={
  backup:`<p><b>Vollständiges Backup (ZIP):</b> Mehr → Datenverwaltung → „Vollständiges Backup herunterladen“. Enthält alle Daten und alle Dateien mit Prüfsummen, Dateiname z. B. <code>Coastline_Backup_${todayISO()}.zip</code>. Empfehlung: einmal pro Woche, zusätzlich in iCloud/OneDrive ablegen.</p><p><b>Wiederherstellen:</b> „Backup hochladen / wiederherstellen“ → Datei wählen → Vorschau prüfen → „Zusammenführen“ (ergänzt) oder „Vollständig wiederherstellen“ (ersetzt). Vorher wird automatisch eine Sicherheitskopie angelegt. Eine defekte Datei ändert nichts.</p><p><b>JSON-Schnellexport:</b> nur Daten, <b>ohne</b> Tickets/Fotos – kein vollständiges Backup.</p><p>Auch Backups aus Coastline 0.x (JSON) können eingelesen werden.</p>`,
  docs:INFO.docs+`<p class="mt">Dateien bis 100 MB je Datei: PDF, JPG, PNG, WEBP – beliebig viele, begrenzt nur durch den Gerätespeicher und euer OneDrive. Auf dem iPhone öffnet „📷 Foto aufnehmen“ direkt die Kamera. „Verknüpfung lösen“ entfernt eine Datei nur vom Eintrag; „Löschen“ im Archiv entfernt sie ganz.</p>`,
  status:INFO.status,
+ dev:`<p><b>Ziel:</b> Auf Handy, Tablet oder zweitem PC dieselben Einträge sehen und bearbeiten wie am Hauptgerät.</p><div class="notice warn mb">Wichtig zu wissen: Jedes Gerät speichert zuerst für sich. Erst wenn es mit dem OneDrive-Ordner verbunden ist, sieht es deine Daten. Oben rechts steht dann „Synchronisiert“ statt „Nur auf diesem Gerät“.</div>
+ <ol class="stepper"><li><b>Am PC (bereits verbunden)</b><div class="small muted">Einstellungen → <b>OneDrive & Teilen</b> → <b>2 · Weiteres Gerät hinzufügen</b> → <b>▣ QR-Code anzeigen</b>.</div></li>
+ <li><b>Mit dem Handy scannen</b><div class="small muted">iPhone-Kamera auf den QR-Code halten → gelben Link antippen. Alternativ den Link per WhatsApp/E-Mail an dich selbst schicken und am Handy öffnen.</div></li>
+ <li><b>Anmelden</b><div class="small muted">Auf dem Handy erscheint „Neues Gerät erkannt“ → <b>Mit Microsoft anmelden</b> → <b>dasselbe Konto wie am PC</b>. Die Client-ID musst du nicht eintippen – sie steckt im Link.</div></li>
+ <li><b>Fertig</b><div class="small muted">Coastline lädt alle Einträge, Ausgaben und Tickets. Danach gleichen sich die Geräte automatisch ab.</div></li>
+ <li><b>Homescreen</b> <span class="opt">optional</span><div class="small muted">Safari → Teilen → „Zum Home-Bildschirm“. Achtung: Die Homescreen-App hat einen eigenen Speicher – öffne den Link dann dort noch einmal bzw. melde dich dort an.</div></li></ol>`,
+ luis:`<p><b>Ziel:</b> Luis arbeitet mit seinem <b>eigenen</b> Microsoft-Konto auf derselben Reise und darf alles eintragen und ändern (Editor). Seine Tickets landen in Felix’ OneDrive.</p>
+ <p class="b">Felix:</p><ol class="stepper"><li><b>Einladen</b><div class="small muted">Einstellungen → OneDrive & Teilen → <b>3 · Luis einladen</b> → Luis’ E-Mail-Adresse (z. B. GMX) eintragen → <b>Einladen</b>. OneDrive schickt ihm eine Mail mit dem Recht „Kann bearbeiten“.</div></li><li><b>Link schicken</b><div class="small muted">Darunter <b>WhatsApp</b> oder <b>E-Mail</b> antippen – Luis bekommt seinen persönlichen Coastline-Link.</div></li></ol>
+ <p class="b">Luis:</p><ol class="stepper"><li><b>Microsoft-Konto</b><div class="small muted">Falls nicht vorhanden: <a href="https://signup.live.com/" target="_blank" rel="noopener">signup.live.com</a> → „Vorhandene E-Mail-Adresse verwenden“ → GMX-Adresse (dieselbe, an die Felix die Einladung geschickt hat).</div></li><li><b>Einladung annehmen</b><div class="small muted">Mail von OneDrive öffnen → <b>Öffnen</b> → anmelden.</div></li><li><b>Coastline-Link von Felix öffnen</b><div class="small muted">Es erscheint „Servus Luis!“.</div></li><li><b>Mit eigenem Konto anmelden → Jetzt verbinden</b><div class="small muted">Fertig – die Reise erscheint. Nie Felix’ Passwort verwenden.</div></li></ol>`,
+ viewer:`<p><b>Ziel:</b> Familie oder Freunde sehen euren <b>Reiseplan</b> (Tage, Orte, Uhrzeiten, Status) – <b>keine</b> Kosten, Tickets, Buchungsnummern oder Notizen. Sie können nichts ändern.</p>
+ <ol class="stepper"><li><b>Felix oder Luis: einladen</b><div class="small muted">Einstellungen → OneDrive & Teilen → <b>4 · Zuschauer einladen</b> → E-Mail eintragen → <b>Einladen</b>.</div></li><li><b>Link schicken</b><div class="small muted">Per WhatsApp oder E-Mail.</div></li><li><b>Zuschauer</b><div class="small muted">Einladungs-Mail von OneDrive annehmen → Link öffnen → mit Microsoft-Konto (kostenlos, mit der eingeladenen Adresse) anmelden. Der Plan aktualisiert sich automatisch.</div></li></ol>
+ <p class="hint">Zuschauer bekommen nur eine abgespeckte Kopie des Plans in einem eigenen Ordner – die eigentlichen Reisedaten sehen sie nicht. Entfernen: in derselben Liste auf „Entfernen“.</p>`,
  felix:`<p>Damit Luis mitmachen kann, muss Coastline unter einer festen <b>https-Adresse</b> laufen. Kostenlos geht das mit GitHub Pages (die App ist dann öffentlich abrufbar – eure <b>Daten nicht</b>, die liegen nur im Browser und in OneDrive).</p>
  <ol class="stepper"><li><b>GitHub-Konto</b><div class="small muted">Auf <a href="https://github.com/signup" target="_blank" rel="noopener">github.com</a> kostenlos registrieren.</div></li>
  <li><b>Repository anlegen</b><div class="small muted">Oben rechts „+“ → <b>New repository</b> → Name <code>coastline</code> → <b>Public</b> → „Create repository“.</div></li>
@@ -1779,7 +1874,7 @@ const HELP={
 function viewInfo(){
   const sec=(id,ic,t,b,open)=>`<details class="acc" id="h_${id}" ${open?'open':''}><summary>${ic} ${t}</summary><div class="acc-b">${b}</div></details>`;
   return `<div class="hero"><div class="eyebrow">Info & Hilfe</div><h2>Alles verständlich erklärt</h2><p>Tippe auf ein Thema, um es aufzuklappen. In Formularen helfen dir zusätzlich die kleinen <span style="display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#fff;color:var(--sea);font-weight:800;font-size:11px">i</span>-Knöpfe.</p></div>
-  <div class="mt">${sec('what','🌊','Was ist Coastline?',HELP.what,true)}${sec('start','🚀','So startest du',HELP.start)}${sec('where','🗂','Wo finde ich meine Daten?',HELP.where)}${sec('docs','🎟','Dokumentenarchiv vs. Tickets am Eintrag',HELP.docs)}${sec('status','🚦','Was bedeuten die Status?',HELP.status)}${sec('money','💰','Reisekasse erklärt',HELP.money)}${sec('sync','☁','Synchronisierung & OneDrive',HELP.sync)}${sec('felix','🛠','Einrichtung für Felix: Coastline online stellen',HELP.felix)}${sec('backup','⇅','Backups',HELP.backup)}
+  <div class="mt">${sec('what','🌊','Was ist Coastline?',HELP.what,true)}${sec('start','🚀','So startest du',HELP.start)}${sec('where','🗂','Wo finde ich meine Daten?',HELP.where)}${sec('docs','🎟','Dokumentenarchiv vs. Tickets am Eintrag',HELP.docs)}${sec('status','🚦','Was bedeuten die Status?',HELP.status)}${sec('money','💰','Reisekasse erklärt',HELP.money)}${sec('sync','☁','Synchronisierung & OneDrive',HELP.sync)}${sec('felix','🛠','1 · Erstinstallation (Felix, einmalig)',HELP.felix+'<p class="small">Danach: <b>Einstellungen → OneDrive & Teilen → 1 · Erstinstallation</b> (Microsoft-App registrieren, anmelden, Ordner anlegen).</p><button class="btn soft sm" onclick="go(\'cloud\')">Zur Einrichtung →</button>')}${sec('dev','📱','2 · Weiteres Gerät hinzufügen (Felix)',HELP.dev)}${sec('luisacc','🤝','3 · Luis: Zugriff als Bearbeiter',HELP.luis)}${sec('viewer','👀','4 · Zuschauer: nur Reiseplan ansehen',HELP.viewer)}${sec('backup','⇅','Backups',HELP.backup)}
   ${sec('changelog','📜','Changelog',changelogHTML())}
   <details class="acc"><summary>🥨 Hilfe für Luis (auf Schwäbisch)</summary><div class="acc-b"><p class="small muted">Die komplette Anleitung für Luis – humorvoll, aber fachlich korrekt.</p><button class="btn" onclick="go('luis')">Zur Luis-Anleitung →</button></div></details></div>
   <p class="small muted">Coastline Version <b>${APP_VERSION}</b> · ${fD(APP_DATE)}</p>`;
@@ -1804,13 +1899,14 @@ function viewLuis(){
 
 /* ===== Start ===== */
 (async function init(){
-  loadState();euroUpgrade();
   handleJoinHash();
+  if(READONLY){try{PREFS={...PREFS,...JSON.parse(localStorage.getItem(PREFS_KEY)||'{}')}}catch{}loadViewerCache()}else{loadState();euroUpgrade()}
   if(!PREFS.activeTrip||!S.trips.some(t=>t.id===PREFS.activeTrip&&!t.deleted)){PREFS.activeTrip=S.trips.find(t=>!t.deleted)?.id||'';savePrefs()}
-  window.addEventListener('hashchange',()=>{SEEN_ROUTES++;if($('#sheet')&&!(WZ&&WZ.dirty&&!WZ.saved))closeSheet(true);render();scrollTo(0,0)});
+  window.addEventListener('hashchange',()=>{if(/^#(join|view)=/.test(location.hash)){const v=location.hash.startsWith('#view=');handleJoinHash();if(v&&READONLY)return location.reload()}SEEN_ROUTES++;if($('#sheet')&&!(WZ&&WZ.dirty&&!WZ.saved))closeSheet(true);render();scrollTo(0,0)});
   SEEN_ROUTES=0;render();
-  if(MIGRATED)setTimeout(()=>ask('Willkommen bei Coastline 2.2 🌊','Deine bisherigen Reisedaten wurden automatisch in das neue Format übernommen. Die alten Daten bleiben unverändert im Browser gespeichert.<br><br><b>Bitte prüfen:</b> Ausgaben ohne Zahler sind unter Reisekasse markiert. Wechselkurse werden nicht mehr erfunden – trage bei Fremdwährungen den echten Kurs ein.<br><br>Tipp: Gleich unter Datenverwaltung ein vollständiges Backup herunterladen.',[{label:'Alles klar',value:1},{label:'Zur Datenverwaltung',value:2,cls:'ghost'}]).then(v=>v===2&&go('data')),400);
+  if(MIGRATED)setTimeout(()=>ask('Willkommen bei Coastline 2.2 🌊','Deine bisherigen Reisedaten wurden automatisch in das neue Format übernommen. Die alten Daten bleiben unverändert im Browser gespeichert.<br><br><b>Bitte prüfen:</b> Ausgaben ohne Zahler sind unter Reisekasse markiert. Abgerechnet wird jetzt in Euro. Ausgaben in AUD brauchen einen Kurs – unter Reisekasse für alle auf einmal nachtragen (oder „Beträge waren eigentlich Euro“).<br><br>Tipp: Gleich unter Datenverwaltung ein vollständiges Backup herunterladen.',[{label:'Alles klar',value:1},{label:'Zur Datenverwaltung',value:2,cls:'ghost'}]).then(v=>v===2&&go('data')),400);
   if(await finishLogin())return;
+  if(READONLY){if(loggedIn())loadViewerPlan();return}
   if(cloudConfigured()&&loggedIn())syncNow();else if(cloudConfigured())setSync('login','Bitte unter „OneDrive & Teilen“ mit Microsoft anmelden.');
 })();
 
